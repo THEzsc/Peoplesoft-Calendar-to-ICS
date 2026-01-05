@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PS Calendar to ICS (iZJU)
 // @namespace    https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS
-// @version      0.5.1
+// @version      0.5.2
 // @description  将 PeopleSoft「我的每周课程表-列表查看」导出为 ICS 文件（支持中文/英文标签，Asia/Shanghai）
 // @author       You
 // @match        https://scrsprd.zju.edu.cn/psc/CSPRD/EMPLOYEE/HRMS/*
@@ -272,11 +272,15 @@
 
         const timeSources = dateTimeLines.length > 0 ? dateTimeLines : [dateTimeText];
         const timeEntries = [];
+        let inferredDayOfWeek = null;
 
         for (let lineIndex = 0; lineIndex < timeSources.length; lineIndex++) {
-          const entries = parseDateTimeEntries(timeSources[lineIndex]);
+          const entries = parseDateTimeEntries(timeSources[lineIndex], inferredDayOfWeek);
           for (const entry of entries) {
             timeEntries.push({ entry, lineIndex });
+          }
+          if (entries.length > 0) {
+            inferredDayOfWeek = entries[entries.length - 1].days[0];
           }
         }
 
@@ -430,7 +434,7 @@
     };
   }
 
-  function parseDateTimeEntries(timeStr) {
+  function parseDateTimeEntries(timeStr, fallbackDayOfWeek) {
     if (!timeStr) return [];
 
     const text = cleanText(timeStr);
@@ -458,7 +462,25 @@
       matches.push({ index: match.index || 0, token: match[1], timePart: match[2], locale: "en" });
     }
 
-    if (matches.length === 0) return [];
+    if (matches.length === 0) {
+      if (fallbackDayOfWeek === null || fallbackDayOfWeek === undefined) return [];
+      if (fallbackDayOfWeek < 0 || fallbackDayOfWeek > 6) return [];
+
+      const timeRangePattern = /(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\s*-\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)/gi;
+      const fallbackEntries = [];
+      for (const match of text.matchAll(timeRangePattern)) {
+        const rangeText = cleanText(match[1]);
+        const timeRange = parseTimeRange(rangeText);
+        if (!timeRange) continue;
+        fallbackEntries.push({
+          days: [fallbackDayOfWeek],
+          startTime: timeRange.startTime,
+          endTime: timeRange.endTime
+        });
+      }
+
+      return fallbackEntries;
+    }
 
     matches.sort((a, b) => a.index - b.index);
 
