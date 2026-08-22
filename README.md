@@ -3,7 +3,7 @@
 将 PeopleSoft「我的每周课程表-列表查看」一键导出为 .ics 日历文件（Asia/Shanghai）。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/Version-0.5.1-blue.svg)](./VERSION.md)
+[![Version](https://img.shields.io/badge/Version-0.5.4-blue.svg)](./VERSION.md)
 [![Platform](https://img.shields.io/badge/Platform-Tampermonkey-green.svg)](https://www.tampermonkey.net/)
 
 ## 链接
@@ -15,11 +15,14 @@
 
 ## 功能
 
-- 结构化解析课程表（`PAGROUPDIVIDER` + `CLASS_MTG_VW`），不依赖课程名文本
-- 中英文时间格式支持（Mo/Tu/We/Th/Fr/Sa/Su、AM/PM、24小时制）
-- 节假日停课 + 调休补课（EXDATE/RDATE 处理偏差）
-- 内置 2025-2026 春夏学期行事历与全日重要事件
-- 支持本地保存的 HTML（`file://`）调试导出
+- 自动读取 PeopleSoft「列表查看」课程表，提取课程、班级、教师、教室、时间和起止日期
+- 支持中文/英文星期、AM/PM、24 小时制、同日多节课及单双周课程
+- 按 2026-2027 学年校历处理节假日、运动会、寒假和国庆调休，补课会单独标记
+- 在浏览器本地生成 `Asia/Shanghai` 时区的 `.ics` 文件，支持直连、WebVPN 和本地样例页面
+
+## 数据与连接
+
+脚本不会主动连接第三方服务，也不会上传课程数据。它只读取当前 PeopleSoft 页面（及其同源课程表 iframe）的 DOM，并在浏览器本地生成 `.ics` 文件；PeopleSoft 页面本身的登录和页面请求仍由学校系统负责。
 
 ## 安装
 

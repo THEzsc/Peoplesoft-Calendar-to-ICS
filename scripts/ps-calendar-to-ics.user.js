@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         PS Calendar to ICS (iZJU)
 // @namespace    https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS
-// @version      0.5.1
+// @version      0.5.4
 // @description  将 PeopleSoft「我的每周课程表-列表查看」导出为 ICS 文件（支持中文/英文标签，Asia/Shanghai）
 // @author       You
 // @match        https://scrsprd.zju.edu.cn/psc/CSPRD/EMPLOYEE/HRMS/*
+// @match        https://webvpn.zju.edu.cn/https/*/psc/CSPRD/EMPLOYEE/HRMS/*
 // @match        file:///*
 // @run-at       document-idle
 // @grant        none
@@ -19,51 +20,51 @@
   const HOST_HINT = "scrsprd.zju.edu.cn";
   const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
-  // 2025-2026学年春夏学期学术日历
-  const ACADEMIC_CALENDAR_2025_2026 = {
+  // 2026-2027学年秋冬、春夏学期学术日历。
+  // 课程表中的开始/结束日期仍以 PeopleSoft 返回的数据为准；这里仅处理校历例外。
+  const ACADEMIC_CALENDAR_2026_2027 = {
     holidays: [
-      // 寒假（至报到注册前）
-      { start: new Date(2026, 0, 26), end: new Date(2026, 2, 1), name: "寒假" },
-      // 清明节放假
-      { start: new Date(2026, 3, 5), end: new Date(2026, 3, 5), name: "清明节放假" },
-      // 劳动节放假
-      { start: new Date(2026, 4, 1), end: new Date(2026, 4, 5), name: "劳动节放假" },
-      // 端午节放假
-      { start: new Date(2026, 5, 19), end: new Date(2026, 5, 19), name: "端午节放假" }
+      // 中秋节放假
+      { start: new Date(2026, 8, 25), end: new Date(2026, 8, 27), name: "中秋节放假" },
+      // 国庆节放假调休
+      { start: new Date(2026, 9, 1), end: new Date(2026, 9, 7), name: "国庆节放假调休" },
+      // 元旦放假
+      { start: new Date(2027, 0, 1), end: new Date(2027, 0, 1), name: "元旦放假" }
     ],
     makeupClasses: [
-      // 劳动节调休：5月9日（周六）补5月1日（周五）课
-      { date: new Date(2026, 4, 9), originalDay: 5, name: "劳动节调休补班" }
+      // 国庆节调休：9月20日（周日）授9月25日（周五）课
+      {
+        date: new Date(2026, 8, 20),
+        originalDate: new Date(2026, 8, 25),
+        originalDay: 5,
+        name: "国庆节调休（9月20日授9月25日周五课）"
+      }
+    ],
+    // 运动会和寒假开始日不安排常规课程，但仍作为全日事件导出。
+    noClassRanges: [
+      { start: new Date(2026, 9, 24), end: new Date(2026, 9, 25), name: "秋季校运动会" },
+      { start: new Date(2027, 0, 16), end: new Date(2027, 0, 16), name: "学生寒假开始" }
     ],
     specialEvents: [
-      // 春夏学期课程开始
-      { date: new Date(2026, 0, 12), name: "春夏学期课程开始", type: "allday" },
-      // 学生寒假开始（2月17日春节）
-      { date: new Date(2026, 0, 26), name: "学生寒假开始（2月17日春节）", type: "allday" },
-      // 本科生、研究生报到注册，春季入学博士新生报到
-      { date: new Date(2026, 2, 1), name: "本科生、研究生报到注册，春季入学博士新生报到", type: "allday" },
-      // 春夏学期开始上课
-      { date: new Date(2026, 2, 2), name: "春夏学期开始上课", type: "allday" },
-      // 春季研究生毕业教育及离校（含春季毕业典礼）
-      { start: new Date(2026, 2, 21), end: new Date(2026, 2, 30), name: "春季研究生毕业教育及离校（含春季毕业典礼）", type: "allday" },
-      // 清明节放假（调休、补课安排另行通知）
-      { date: new Date(2026, 3, 5), name: "清明节放假（调休、补课安排另行通知）", type: "allday" },
-      // 春季校运动会
-      { start: new Date(2026, 3, 18), end: new Date(2026, 3, 19), name: "春季校运动会", type: "allday" },
-      // 劳动节放假（调休、补课安排另行通知）
-      { start: new Date(2026, 4, 1), end: new Date(2026, 4, 5), name: "劳动节放假（调休、补课安排另行通知）", type: "allday" },
-      // 校庆日
-      { date: new Date(2026, 4, 21), name: "校庆日", type: "allday" },
-      // 课程结束
-      { date: new Date(2026, 4, 22), name: "课程结束", type: "allday" },
-      // 复习与考试
-      { start: new Date(2026, 4, 23), end: new Date(2026, 5, 3), name: "复习与考试", type: "allday" },
-      // 学生暑假开始（非毕业生）
-      { date: new Date(2026, 5, 4), name: "学生暑假开始（非毕业生）", type: "allday" },
-      // 端午节放假
-      { date: new Date(2026, 5, 19), name: "端午节放假", type: "allday" },
-      // 毕业教育及离校（含夏季毕业典礼）
-      { start: new Date(2026, 5, 21), end: new Date(2026, 5, 30), name: "毕业教育及离校（含夏季毕业典礼）", type: "allday" }
+      { date: new Date(2026, 7, 21), name: "本科生新生报到注册", type: "allday" },
+      { start: new Date(2026, 7, 22), end: new Date(2026, 8, 13), name: "本科生新生始业教育、军训", type: "allday" },
+      { date: new Date(2026, 8, 10), name: "研究生新生报到注册", type: "allday" },
+      { date: new Date(2026, 8, 11), name: "本科生老生、研究生老生报到注册", type: "allday" },
+      { start: new Date(2026, 8, 11), end: new Date(2026, 8, 30), name: "研究生新生始业教育", type: "allday" },
+      { date: new Date(2026, 8, 13), name: "新生开学典礼", type: "allday" },
+      { date: new Date(2026, 8, 14), name: "秋冬学期开始上课", type: "allday" },
+      { start: new Date(2026, 8, 21), end: new Date(2026, 8, 30), name: "秋季研究生毕业教育及离校", type: "allday" },
+      { start: new Date(2026, 8, 25), end: new Date(2026, 8, 27), name: "中秋节放假", type: "allday" },
+      { start: new Date(2026, 9, 1), end: new Date(2026, 9, 7), name: "国庆节放假调休（9月20日授9月25日周五课）", type: "allday" },
+      { start: new Date(2026, 9, 24), end: new Date(2026, 9, 25), name: "秋季校运动会", type: "no_class" },
+      { start: new Date(2026, 11, 21), end: new Date(2026, 11, 30), name: "冬季研究生毕业教育及离校", type: "allday" },
+      { date: new Date(2026, 11, 25), name: "课程结束", type: "allday" },
+      { start: new Date(2026, 11, 28), end: new Date(2026, 11, 30), name: "复习与考试", type: "allday" },
+      { date: new Date(2026, 11, 31), name: "浙江大学学生节", type: "allday" },
+      { date: new Date(2027, 0, 1), name: "元旦放假", type: "allday" },
+      { start: new Date(2027, 0, 2), end: new Date(2027, 0, 9), name: "复习与考试", type: "allday" },
+      { date: new Date(2027, 0, 11), name: "春夏学期课程开始", type: "allday" },
+      { date: new Date(2027, 0, 16), name: "学生寒假开始（2月6日春节）", type: "allday" }
     ]
   };
 
@@ -101,7 +102,7 @@
   }
 
   function attachIframeListener(iframe) {
-    iframe.addEventListener("load", () => {
+    const handleIframeDocument = () => {
       try {
         const doc = iframe.contentDocument;
         if (!doc) return;
@@ -110,7 +111,12 @@
       } catch (_) {
         // ignore cross-origin issues
       }
-    });
+    };
+
+    // The iframe may already be loaded when document-idle runs, so handle it
+    // immediately as well as listening for a later navigation/load event.
+    iframe.addEventListener("load", handleIframeDocument);
+    handleIframeDocument();
   }
 
   function observeForSchedule(doc) {
@@ -272,11 +278,15 @@
 
         const timeSources = dateTimeLines.length > 0 ? dateTimeLines : [dateTimeText];
         const timeEntries = [];
+        let inferredDayOfWeek = null;
 
         for (let lineIndex = 0; lineIndex < timeSources.length; lineIndex++) {
-          const entries = parseDateTimeEntries(timeSources[lineIndex]);
+          const entries = parseDateTimeEntries(timeSources[lineIndex], inferredDayOfWeek);
           for (const entry of entries) {
             timeEntries.push({ entry, lineIndex });
+          }
+          if (entries.length > 0) {
+            inferredDayOfWeek = entries[entries.length - 1].days[0];
           }
         }
 
@@ -430,7 +440,7 @@
     };
   }
 
-  function parseDateTimeEntries(timeStr) {
+  function parseDateTimeEntries(timeStr, fallbackDayOfWeek) {
     if (!timeStr) return [];
 
     const text = cleanText(timeStr);
@@ -458,7 +468,25 @@
       matches.push({ index: match.index || 0, token: match[1], timePart: match[2], locale: "en" });
     }
 
-    if (matches.length === 0) return [];
+    if (matches.length === 0) {
+      if (fallbackDayOfWeek === null || fallbackDayOfWeek === undefined) return [];
+      if (fallbackDayOfWeek < 0 || fallbackDayOfWeek > 6) return [];
+
+      const timeRangePattern = /(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\s*-\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)/gi;
+      const fallbackEntries = [];
+      for (const match of text.matchAll(timeRangePattern)) {
+        const rangeText = cleanText(match[1]);
+        const timeRange = parseTimeRange(rangeText);
+        if (!timeRange) continue;
+        fallbackEntries.push({
+          days: [fallbackDayOfWeek],
+          startTime: timeRange.startTime,
+          endTime: timeRange.endTime
+        });
+      }
+
+      return fallbackEntries;
+    }
 
     matches.sort((a, b) => a.index - b.index);
 
@@ -519,7 +547,7 @@
    * Academic calendar helper functions
    */
   function isHoliday(date) {
-    for (const holiday of ACADEMIC_CALENDAR_2025_2026.holidays) {
+    for (const holiday of ACADEMIC_CALENDAR_2026_2027.holidays) {
       if (isDateInRange(date, holiday.start, holiday.end)) {
         return true;
       }
@@ -528,7 +556,7 @@
   }
 
   function isMakeupClassDay(date) {
-    for (const makeup of ACADEMIC_CALENDAR_2025_2026.makeupClasses) {
+    for (const makeup of ACADEMIC_CALENDAR_2026_2027.makeupClasses) {
       if (isSameDate(date, makeup.date)) {
         return makeup;
       }
@@ -537,7 +565,7 @@
   }
 
   function isSpecialEvent(date) {
-    for (const event of ACADEMIC_CALENDAR_2025_2026.specialEvents) {
+    for (const event of ACADEMIC_CALENDAR_2026_2027.specialEvents) {
       if (event.start && event.end) {
         if (isDateInRange(date, event.start, event.end)) {
           return event;
@@ -551,9 +579,23 @@
     return null;
   }
 
+  function isNoClassDate(date) {
+    const noClassRanges = Array.isArray(ACADEMIC_CALENDAR_2026_2027.noClassRanges)
+      ? ACADEMIC_CALENDAR_2026_2027.noClassRanges
+      : [];
+
+    return noClassRanges.some((range) =>
+      range && range.start && range.end && isDateInRange(date, range.start, range.end)
+    );
+  }
+
   function shouldSkipDate(date) {
     // Skip if it's a holiday
     if (isHoliday(date)) {
+      return true;
+    }
+
+    if (isNoClassDate(date)) {
       return true;
     }
 
@@ -583,6 +625,7 @@
       : enumerateOccurrencesFromRanges(event.dateRanges || [], event.days || []);
 
     const seenKeys = new Set();
+    const makeupByDate = new Map();
     const filteredDates = [];
 
     for (const date of sourceDates) {
@@ -608,6 +651,7 @@
             seenKeys.add(key);
             filteredDates.push(new Date(checkDate.getTime()));
           }
+          makeupByDate.set(key, makeupClass);
         }
         checkDate.setDate(checkDate.getDate() + 1);
       }
@@ -623,7 +667,8 @@
       location: event.location,
       component: event.component,
       instructor: event.instructor,
-      section: event.section
+      section: event.section,
+      makeup: makeupByDate.get(toDateString(date)) || null
     }));
   }
 
@@ -818,7 +863,10 @@
         const key = toDateString(checkDate);
         if (!makeupKeys.has(key)) {
           makeupKeys.add(key);
-          makeupDates.push(new Date(checkDate));
+          makeupDates.push({
+            date: new Date(checkDate),
+            makeup: makeupClass
+          });
         }
       }
       checkDate.setDate(checkDate.getDate() + 1);
@@ -929,7 +977,9 @@
 
         if (rruleData.makeupDates.length > 0) {
           for (let i = 0; i < rruleData.makeupDates.length; i++) {
-            const makeupDate = rruleData.makeupDates[i];
+            const makeupEntry = rruleData.makeupDates[i];
+            const makeupDate = makeupEntry.date || makeupEntry;
+            const makeupRule = makeupEntry.makeup || null;
             const makeupStart = combineDateAndTime(makeupDate, aggregatedEvent.startTime);
             const makeupEnd = combineDateAndTime(makeupDate, aggregatedEvent.endTime);
 
@@ -938,7 +988,7 @@
             lines.push("DTSTAMP:" + dtstamp + "Z");
             lines.push("DTSTART;TZID=" + TZID + ":" + toLocalStringBasic(makeupStart));
             lines.push("DTEND;TZID=" + TZID + ":" + toLocalStringBasic(makeupEnd));
-            lines.push("SUMMARY:" + escapeICSText(aggregatedEvent.summary));
+            lines.push("SUMMARY:" + escapeICSText(`${aggregatedEvent.summary} (调课)`));
 
             if (aggregatedEvent.location) {
               lines.push("LOCATION:" + escapeICSText(aggregatedEvent.location));
@@ -948,6 +998,12 @@
             if (aggregatedEvent.component) desc.push(`类型: ${aggregatedEvent.component}`);
             if (aggregatedEvent.section) desc.push(`班级: ${aggregatedEvent.section}`);
             if (aggregatedEvent.instructor) desc.push(`讲师: ${aggregatedEvent.instructor}`);
+            if (makeupRule) {
+              desc.push(`调课: ${makeupRule.name || "调休补课"}`);
+              if (makeupRule.originalDate) {
+                desc.push(`原定日期: ${formatDateForDisplay(makeupRule.originalDate)}`);
+              }
+            }
             if (desc.length > 0) {
               lines.push("DESCRIPTION:" + escapeICSText(desc.join("\n")));
             }
@@ -970,7 +1026,8 @@
           lines.push("DTSTAMP:" + dtstamp + "Z");
           lines.push("DTSTART;TZID=" + TZID + ":" + toLocalStringBasic(dtStart));
           lines.push("DTEND;TZID=" + TZID + ":" + toLocalStringBasic(dtEnd));
-          lines.push("SUMMARY:" + escapeICSText(event.summary));
+          const summary = event.makeup ? `${event.summary} (调课)` : event.summary;
+          lines.push("SUMMARY:" + escapeICSText(summary));
 
           if (event.location) {
             lines.push("LOCATION:" + escapeICSText(event.location));
@@ -980,6 +1037,12 @@
           if (event.component) desc.push(`类型: ${event.component}`);
           if (event.section) desc.push(`班级: ${event.section}`);
           if (event.instructor) desc.push(`讲师: ${event.instructor}`);
+          if (event.makeup) {
+            desc.push(`调课: ${event.makeup.name || "调休补课"}`);
+            if (event.makeup.originalDate) {
+              desc.push(`原定日期: ${formatDateForDisplay(event.makeup.originalDate)}`);
+            }
+          }
           if (desc.length > 0) {
             lines.push("DESCRIPTION:" + escapeICSText(desc.join("\n")));
           }
@@ -998,12 +1061,12 @@
   }
 
   function addSpecialEventsToICS(lines, dtstamp) {
-    const specialEvents = Array.isArray(ACADEMIC_CALENDAR_2025_2026.specialEvents)
-      ? ACADEMIC_CALENDAR_2025_2026.specialEvents
+    const specialEvents = Array.isArray(ACADEMIC_CALENDAR_2026_2027.specialEvents)
+      ? ACADEMIC_CALENDAR_2026_2027.specialEvents
       : [];
 
     for (const event of specialEvents) {
-      if (event.type && event.type !== "allday") continue;
+      if (event.type && event.type !== "allday" && event.type !== "no_class") continue;
       const startDate = event.date || event.start;
       if (!startDate || !event.name) continue;
 
@@ -1121,6 +1184,11 @@
     return date.getFullYear() +
            (date.getMonth() + 1).toString().padStart(2, '0') +
            date.getDate().toString().padStart(2, '0');
+  }
+
+  function formatDateForDisplay(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
+    return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, "0")}-${date.getDate().toString().padStart(2, "0")}`;
   }
 
   function escapeICSText(text) {
