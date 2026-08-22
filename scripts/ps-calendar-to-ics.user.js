@@ -19,6 +19,7 @@
   const TZID = "Asia/Shanghai"; // China Standard Time (no DST)
   const HOST_HINT = "scrsprd.zju.edu.cn";
   const DAY_IN_MS = 24 * 60 * 60 * 1000;
+  const FILTER_HINT = "如果点击后没有反应，请先点击页面中的 Filter / 筛选 按钮加载课程，再点击导出。";
 
   // 2026-2027学年秋冬、春夏学期学术日历。
   // 课程表中的开始/结束日期仍以 PeopleSoft 返回的数据为准；这里仅处理校历例外。
@@ -177,7 +178,7 @@
         console.log(APP_NAME, "解析结果:", parsed);
         
         if (!parsed.events || parsed.events.length === 0) {
-          alert("未找到课程信息。请确保您处于\"列表查看\"界面。");
+          alert(`未找到课程信息。请确保您处于“列表查看”界面。\n\n${FILTER_HINT}`);
           return;
         }
         
@@ -187,7 +188,7 @@
         console.log(APP_NAME, "导出完成，文件名:", fileName);
       } catch (err) {
         console.error(APP_NAME, err);
-        alert("导出失败：" + (err && err.message ? err.message : String(err)));
+        alert("导出失败：" + (err && err.message ? err.message : String(err)) + `\n\n${FILTER_HINT}`);
       }
     });
 
