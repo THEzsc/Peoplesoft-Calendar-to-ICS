@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         PS Calendar to ICS (iZJU)
 // @namespace    https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS
-// @version      0.5.4
-// @description  将 PeopleSoft「我的每周课程表-列表查看」导出为 ICS 文件（支持中文/英文标签，Asia/Shanghai）
-// @author       You
+// @version      0.6.0
+// @description  浙江大学国际联合学院 PeopleSoft 已选课表预览、ICS 与 AI 日历清单，含 2027 春夏院历
+// @author       THEzsc
 // @match        https://scrsprd.zju.edu.cn/psc/CSPRD/EMPLOYEE/HRMS/*
+// @match        https://scrsprd.zju.edu.cn/psp/CSPRD/EMPLOYEE/HRMS/*
 // @match        https://webvpn.zju.edu.cn/https/*/psc/CSPRD/EMPLOYEE/HRMS/*
+// @match        https://webvpn.zju.edu.cn/https/*/psp/CSPRD/EMPLOYEE/HRMS/*
 // @match        file:///*
 // @run-at       document-idle
 // @grant        none
@@ -15,1224 +17,573 @@
 (function () {
   "use strict";
 
-  const APP_NAME = "PS Calendar to ICS";
-  const TZID = "Asia/Shanghai"; // China Standard Time (no DST)
-  const HOST_HINT = "scrsprd.zju.edu.cn";
-  const DAY_IN_MS = 24 * 60 * 60 * 1000;
+  const TZID = "Asia/Shanghai";
+  const DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const pad = n => String(n).padStart(2, "0");
+  const cleanText = s => String(s || "").replace(/\s+/g, " ").trim();
+  const clock = t => pad(t.hour) + ":" + pad(t.minute);
+  // Parser dates are local calendar fields. Use civil dates thereafter, even abroad.
+  const iso = d => [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-");
+  const offset = (s, n) => new Date(Date.parse(s + "T00:00:00Z") + 86400000 * n).toISOString().slice(0, 10);
+  const weekday = s => new Date(s + "T00:00:00Z").getUTCDay();
+  const between = (d, a, b) => d >= a && d <= b;
 
-  // 2026-2027学年秋冬、春夏学期学术日历。
-  // 课程表中的开始/结束日期仍以 PeopleSoft 返回的数据为准；这里仅处理校历例外。
-  const ACADEMIC_CALENDAR_2026_2027 = {
-    holidays: [
-      // 中秋节放假
-      { start: new Date(2026, 8, 25), end: new Date(2026, 8, 27), name: "中秋节放假" },
-      // 国庆节放假调休
-      { start: new Date(2026, 9, 1), end: new Date(2026, 9, 7), name: "国庆节放假调休" },
-      // 元旦放假
-      { start: new Date(2027, 0, 1), end: new Date(2027, 0, 1), name: "元旦放假" }
-    ],
-    makeupClasses: [
-      // 国庆节调休：9月20日（周日）授9月25日（周五）课
-      {
-        date: new Date(2026, 8, 20),
-        originalDate: new Date(2026, 8, 25),
-        originalDay: 5,
-        name: "国庆节调休（9月20日授9月25日周五课）"
-      }
-    ],
-    // 运动会和寒假开始日不安排常规课程，但仍作为全日事件导出。
-    noClassRanges: [
-      { start: new Date(2026, 9, 24), end: new Date(2026, 9, 25), name: "秋季校运动会" },
-      { start: new Date(2027, 0, 16), end: new Date(2027, 0, 16), name: "学生寒假开始" }
-    ],
-    specialEvents: [
-      { date: new Date(2026, 7, 21), name: "本科生新生报到注册", type: "allday" },
-      { start: new Date(2026, 7, 22), end: new Date(2026, 8, 13), name: "本科生新生始业教育、军训", type: "allday" },
-      { date: new Date(2026, 8, 10), name: "研究生新生报到注册", type: "allday" },
-      { date: new Date(2026, 8, 11), name: "本科生老生、研究生老生报到注册", type: "allday" },
-      { start: new Date(2026, 8, 11), end: new Date(2026, 8, 30), name: "研究生新生始业教育", type: "allday" },
-      { date: new Date(2026, 8, 13), name: "新生开学典礼", type: "allday" },
-      { date: new Date(2026, 8, 14), name: "秋冬学期开始上课", type: "allday" },
-      { start: new Date(2026, 8, 21), end: new Date(2026, 8, 30), name: "秋季研究生毕业教育及离校", type: "allday" },
-      { start: new Date(2026, 8, 25), end: new Date(2026, 8, 27), name: "中秋节放假", type: "allday" },
-      { start: new Date(2026, 9, 1), end: new Date(2026, 9, 7), name: "国庆节放假调休（9月20日授9月25日周五课）", type: "allday" },
-      { start: new Date(2026, 9, 24), end: new Date(2026, 9, 25), name: "秋季校运动会", type: "no_class" },
-      { start: new Date(2026, 11, 21), end: new Date(2026, 11, 30), name: "冬季研究生毕业教育及离校", type: "allday" },
-      { date: new Date(2026, 11, 25), name: "课程结束", type: "allday" },
-      { start: new Date(2026, 11, 28), end: new Date(2026, 11, 30), name: "复习与考试", type: "allday" },
-      { date: new Date(2026, 11, 31), name: "浙江大学学生节", type: "allday" },
-      { date: new Date(2027, 0, 1), name: "元旦放假", type: "allday" },
-      { start: new Date(2027, 0, 2), end: new Date(2027, 0, 9), name: "复习与考试", type: "allday" },
-      { date: new Date(2027, 0, 11), name: "春夏学期课程开始", type: "allday" },
-      { date: new Date(2027, 0, 16), name: "学生寒假开始（2月6日春节）", type: "allday" }
-    ]
+  // Haining campus, checked 2026-12-18. Endpoints here are inclusive.
+  // https://www.intl.zju.edu.cn/zh-hans/academiccalendar/18305
+  // https://www.intl.zju.edu.cn/zh-hans/academiccalendar/18306
+  // The first spring week is printed on the autumn calendar.
+  const calendars = {
+    FA26: {
+      title: "2026 秋冬", from: "2026-08-01", to: "2027-01-10",
+      closed: [
+        ["2026-09-25", "2026-09-27", "中秋节"],
+        ["2026-10-01", "2026-10-07", "国庆节"],
+        ["2026-10-24", "2026-10-25", "秋季校运动会"],
+        ["2026-12-26", "2027-01-10", "秋冬课程结束"]
+      ],
+      moves: { "2026-09-25": "2026-09-20" },
+      milestones: [
+        ["2026-08-21", "本科生新生报到注册"],
+        ["2026-08-22", "本科生新生始业教育、军训", "2026-09-13"],
+        ["2026-09-10", "研究生新生报到注册"],
+        ["2026-09-11", "本科生老生、研究生老生报到注册"],
+        ["2026-09-11", "研究生新生始业教育", "2026-09-30"],
+        ["2026-09-13", "新生开学典礼"],
+        ["2026-09-14", "秋冬学期开始上课"],
+        ["2026-09-21", "秋季研究生毕业教育及离校", "2026-09-30"],
+        ["2026-09-25", "中秋节放假", "2026-09-27"],
+        ["2026-10-01", "国庆节放假调休（9 月 20 日补 9 月 25 日课）", "2026-10-07"],
+        ["2026-10-24", "秋季校运动会", "2026-10-25"],
+        ["2026-12-21", "冬季研究生毕业教育及离校", "2026-12-30"],
+        ["2026-12-25", "秋冬学期课程结束"],
+        ["2026-12-28", "秋冬学期复习与考试", "2026-12-30"],
+        ["2026-12-31", "浙江大学学生节"],
+        ["2027-01-01", "元旦放假"],
+        ["2027-01-02", "秋冬学期复习与考试", "2027-01-09"]
+      ]
+    },
+    SP27: {
+      title: "2027 春夏", from: "2027-01-11", to: "2027-06-30",
+      closed: [
+        ["2027-01-16", "2027-02-21", "寒假及续课前"],
+        ["2027-04-05", "2027-04-05", "清明节"],
+        ["2027-05-01", "2027-05-02", "劳动节"],
+        ["2027-05-22", "2027-06-30", "春夏课程结束"]
+      ],
+      moves: {},
+      note: "1 月 11 日开课，1 月 16 日至 2 月 21 日暂停常规课，2 月 22 日续课，5 月 21 日结课。清明、劳动节调休补课待学院通知。",
+      milestones: [
+        ["2027-01-11", "春夏学期开始上课"],
+        ["2027-01-16", "学生寒假开始"],
+        ["2027-02-19", "本科生、研究生及春季入学博士新生报到注册"],
+        ["2027-02-22", "春夏学期续课"],
+        ["2027-03-21", "春季研究生毕业教育及离校", "2027-03-30"],
+        ["2027-03-27", "春季校运动会", "2027-03-28"],
+        ["2027-04-05", "清明节放假（调休补课待通知）"],
+        ["2027-05-01", "劳动节放假（调休补课待通知）", "2027-05-02"],
+        ["2027-05-21", "校庆日"],
+        ["2027-05-21", "春夏学期课程结束"],
+        ["2027-05-24", "春夏学期复习与考试", "2027-06-04"],
+        ["2027-06-05", "非毕业生暑假开始"],
+        ["2027-06-09", "端午节放假"],
+        ["2027-06-18", "毕业教育及离校（含毕业典礼）", "2027-06-27"]
+      ]
+    }
   };
 
-  /**
-   * Main bootstrap function
-   */
-  function bootstrap() {
-    tryInjectForDocument(window.document);
-    observeForSchedule(window.document);
-
-    // Handle target iframes
-    const iframeSelector = "iframe.ps_target-iframe";
-    const iframeList = Array.from(document.querySelectorAll(iframeSelector));
-    iframeList.forEach((iframe) => attachIframeListener(iframe));
-
-    // Observe future iframes
-    const obs = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        if (m.type === "childList") {
-          m.addedNodes.forEach((node) => {
-            if (
-              node instanceof HTMLIFrameElement &&
-              node.classList.contains("ps_target-iframe")
-            ) {
-              attachIframeListener(node);
-            }
-          });
-        }
-      }
-    });
-    obs.observe(document.documentElement || document.body, {
-      childList: true,
-      subtree: true,
-    });
+  function termOf(date) {
+    return Object.keys(calendars).find(k => between(date, calendars[k].from, calendars[k].to));
   }
 
-  function attachIframeListener(iframe) {
-    const handleIframeDocument = () => {
-      try {
-        const doc = iframe.contentDocument;
-        if (!doc) return;
-        tryInjectForDocument(doc);
-        observeForSchedule(doc);
-      } catch (_) {
-        // ignore cross-origin issues
-      }
-    };
-
-    // The iframe may already be loaded when document-idle runs, so handle it
-    // immediately as well as listening for a later navigation/load event.
-    iframe.addEventListener("load", handleIframeDocument);
-    handleIframeDocument();
+  // Deterministic keys for re-exports. No timestamp or student identifier in the UID.
+  function uid(parts) {
+    const bytes = new TextEncoder().encode(JSON.stringify(parts));
+    let h = 14695981039346656037n;
+    for (const byte of bytes) h = BigInt.asUintN(64, (h ^ BigInt(byte)) * 1099511628211n);
+    return "izju-" + h.toString(16).padStart(16, "0") + "@scrsprd.zju.edu.cn";
   }
 
-  function observeForSchedule(doc) {
-    const observer = new MutationObserver(() => {
-      if (findScheduleRoot(doc)) {
-        injectExportButton(doc);
-      }
-    });
-    observer.observe(doc.documentElement || doc.body, {
-      subtree: true,
-      childList: true,
-      attributes: false,
-    });
-  }
-
-  function tryInjectForDocument(doc) {
-    if (findScheduleRoot(doc)) {
-      injectExportButton(doc);
-    }
-  }
-
-  function findScheduleRoot(doc) {
-    return doc.querySelector('table[id^="CLASS_MTG_VW$scroll"]') ||
-           doc.querySelector('div[id^="win0divDERIVED_REGFRM1_DESCR20"]');
-  }
-
-  function injectExportButton(doc) {
-    // Avoid duplicate buttons
-    if (doc.querySelector("#ps-ics-export-btn")) return;
-
-    const scheduleRoot = findScheduleRoot(doc);
-    if (!scheduleRoot) return;
-
-    // Create export button
-    const btn = doc.createElement("button");
-    btn.id = "ps-ics-export-btn";
-    btn.textContent = "导出 ICS";
-    btn.style.cssText = `
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      z-index: 10000;
-      padding: 8px 16px;
-      background: #007cba;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 14px;
-      font-family: sans-serif;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-    `;
-    
-    btn.addEventListener("click", () => {
-      try {
-        console.log(APP_NAME, "开始解析课程表...");
-        const parsed = parseScheduleFromDocument(doc);
-        console.log(APP_NAME, "解析结果:", parsed);
-        
-        if (!parsed.events || parsed.events.length === 0) {
-          alert("未找到课程信息。请确保您处于\"列表查看\"界面。");
-          return;
-        }
-        
-        const icsText = buildICS(parsed);
-        const fileName = buildSuggestedFileName(parsed);
-        triggerDownload(icsText, fileName);
-        console.log(APP_NAME, "导出完成，文件名:", fileName);
-      } catch (err) {
-        console.error(APP_NAME, err);
-        alert("导出失败：" + (err && err.message ? err.message : String(err)));
-      }
-    });
-
-    // Insert button into the document
-    doc.body.appendChild(btn);
-    console.log(APP_NAME, "导出按钮已注入");
-  }
-
-  /**
-   * Parse schedule from document using real HTML structure
-   */
-  function parseScheduleFromDocument(doc) {
-    const events = [];
-    let termTitle = detectTermTitle(doc);
-
-    // Find all course containers
-    const courseContainers = Array.from(
-      doc.querySelectorAll('div[id^="win0divDERIVED_REGFRM1_DESCR20"]')
-    ).filter(container => container.querySelector('table[id^="CLASS_MTG_VW$scroll"]'));
-    
-    console.log(APP_NAME, `找到 ${courseContainers.length} 个课程容器`);
-
-    for (const container of courseContainers) {
-      try {
-        const courseEvents = parseCourseContainer(container);
-        events.push(...courseEvents);
-      } catch (err) {
-        console.warn(APP_NAME, "解析课程容器时出错:", err);
-      }
-    }
-
-    return { termTitle, events };
-  }
-
-  function parseCourseContainer(container) {
-    const events = [];
-    
-    // Get course title from PAGROUPDIVIDER
-    const courseTitleElement = container.querySelector('td.PAGROUPDIVIDER');
-    const courseTitle = courseTitleElement ? cleanText(courseTitleElement.textContent) : "";
-
-    console.log(APP_NAME, `解析课程: ${courseTitle || "课程"}`);
-
-    // Find the meeting times table
-    const meetingTable = container.querySelector('table[id^="CLASS_MTG_VW$scroll"]');
-    if (!meetingTable) {
-      console.warn(APP_NAME, "未找到课程时间表");
-      return events;
-    }
-
-    // Parse each row of the meeting table
-    const rows = Array.from(meetingTable.querySelectorAll('tr'));
-    const current = {
-      classNumber: "",
-      section: "",
-      component: "",
-      room: "",
-      instructor: ""
-    };
-
-    for (let i = 1; i < rows.length; i++) { // Skip header row
-      const row = rows[i];
-      const cells = Array.from(row.querySelectorAll('td'));
-      
-      if (cells.length < 7) continue;
-
-      try {
-        const classNumber = cleanText(cells[0].textContent);
-        const section = cleanText(cells[1].textContent);
-        const component = cleanText(cells[2].textContent);
-        const dateTimeLines = getCellLines(cells[3]);
-        const roomLines = getCellLines(cells[4]);
-        const instructorLines = getCellLines(cells[5]);
-
-        const dateTimeText = cleanText(cells[3].textContent);
-        const roomText = roomLines.length > 0 ? roomLines[0] : cleanText(cells[4].textContent);
-        const instructorText = instructorLines.length > 0 ? instructorLines[0] : cleanText(cells[5].textContent);
-        const startEndDate = cleanText(cells[6].textContent);
-
-        if (classNumber) current.classNumber = classNumber;
-        if (section) current.section = section;
-        if (component) current.component = component;
-        if (roomText) current.room = roomText;
-        if (instructorText) current.instructor = instructorText;
-
-        // Skip rows without essential information
-        if ((dateTimeLines.length === 0 && !dateTimeText) || !startEndDate) continue;
-
-        const timeSources = dateTimeLines.length > 0 ? dateTimeLines : [dateTimeText];
-        const timeEntries = [];
-        let inferredDayOfWeek = null;
-
-        for (let lineIndex = 0; lineIndex < timeSources.length; lineIndex++) {
-          const entries = parseDateTimeEntries(timeSources[lineIndex], inferredDayOfWeek);
-          for (const entry of entries) {
-            timeEntries.push({ entry, lineIndex });
-          }
-          if (entries.length > 0) {
-            inferredDayOfWeek = entries[entries.length - 1].days[0];
-          }
-        }
-
-        if (timeEntries.length === 0) {
-          const event = parseScheduleRow({
-            courseTitle,
-            classNumber: current.classNumber,
-            section: current.section,
-            component: current.component,
-            dateTime: dateTimeText,
-            room: roomText || current.room,
-            instructor: instructorText || current.instructor,
-            startEndDate
-          });
-
-          if (event) {
-            events.push(event);
-          }
-          continue;
-        }
-
-        for (const { entry, lineIndex } of timeEntries) {
-          const event = parseScheduleRow({
-            courseTitle,
-            classNumber: current.classNumber,
-            section: current.section,
-            component: current.component,
-            dateTime: timeSources[lineIndex],
-            timeInfo: entry,
-            room: roomLines[lineIndex] || roomText || current.room,
-            instructor: instructorLines[lineIndex] || instructorText || current.instructor,
-            startEndDate
-          });
-
-          if (event) {
-            events.push(event);
-          }
-        }
-
-      } catch (err) {
-        console.warn(APP_NAME, "解析课程行时出错:", err);
-      }
-    }
-
-    return events;
-  }
-
-  function parseScheduleRow(data) {
-    const { courseTitle, classNumber, section, component, dateTime, room, instructor, startEndDate, timeInfo } = data;
-
-    // Parse date range
-    const dateRange = parseStartEndDate(startEndDate);
-    if (!dateRange) {
-      console.warn(APP_NAME, "无法解析日期范围:", startEndDate);
-      return null;
-    }
-
-    // Parse time and days
-    const parsedTime = timeInfo || parseDateTimeInfo(dateTime);
-    if (!parsedTime) {
-      console.warn(APP_NAME, "无法解析时间信息:", dateTime);
-      return null;
-    }
-
-    // Build event summary using course title + component (calendar-friendly format)
-    const titleBase = courseTitle || "课程";
-    let summary = titleBase;
-    if (component) summary += ` - ${component}`;
-    if (section) summary += ` (${section})`;
-
-    const dateRangeList = Array.isArray(dateRange.dateRanges) ? dateRange.dateRanges : [];
-    const firstRange = dateRangeList.length > 0 ? dateRangeList[0] : null;
-    const lastRange = dateRangeList.length > 0 ? dateRangeList[dateRangeList.length - 1] : null;
-
-    return {
-      summary,
-      courseTitle: titleBase,
-      component,
-      section,
-      classNumber,
-      location: room || "",
-      instructor: instructor || "",
-      days: parsedTime.days,
-      startTime: parsedTime.startTime,
-      endTime: parsedTime.endTime,
-      startDate: firstRange ? firstRange.start : dateRange.start,
-      endDate: lastRange ? lastRange.end : dateRange.end,
-      dateRanges: dateRangeList,
-      isBiweekly: Boolean(dateRange.isBiweekly)
-    };
-  }
-
-   function parseStartEndDate(dateStr) {
-     if (!dateStr) return null;
-
-     // Parse single date range: "15/09/2025 - 21/09/2025"
-     // Or multiple date ranges: "15/09/2025 - 21/09/2025, 29/09/2025 - 05/10/2025, ..."
-     const dateRangePattern = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s*-\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/g;
-     const matches = Array.from(dateStr.matchAll(dateRangePattern));
-
-     if (matches.length === 0) return null;
-
-     // Parse all date ranges
-     const dateRanges = matches.map(match => {
-       const [, startDay, startMonth, startYear, endDay, endMonth, endYear] = match;
-       return {
-         start: new Date(parseInt(startYear, 10), parseInt(startMonth, 10) - 1, parseInt(startDay, 10)),
-         end: new Date(parseInt(endYear, 10), parseInt(endMonth, 10) - 1, parseInt(endDay, 10))
-       };
-     });
-
-     return {
-       start: dateRanges[0].start,
-       end: dateRanges[dateRanges.length - 1].end,
-       dateRanges,
-       isBiweekly: dateRanges.length > 1
-     };
-   }
-
-  function getCellLines(cell) {
-    if (!cell) return [];
-    const raw = cell.innerText || cell.textContent || "";
-    return raw
-      .split(/\r?\n+/)
-      .map((line) => cleanText(line))
-      .filter(Boolean);
-  }
-
-  function parseTimeRange(timePart) {
-    if (!timePart) return null;
-    const timeMatch = timePart.match(/(\d{1,2}):(\d{2})(?:\s*(AM|PM))?\s*-\s*(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
-    if (!timeMatch) return null;
-
-    let startHour24 = parseInt(timeMatch[1], 10);
-    let endHour24 = parseInt(timeMatch[4], 10);
-    const startAmPm = timeMatch[3];
-    const endAmPm = timeMatch[6];
-
-    if (startAmPm) {
-      if (startAmPm.toUpperCase() === 'PM' && startHour24 !== 12) startHour24 += 12;
-      if (startAmPm.toUpperCase() === 'AM' && startHour24 === 12) startHour24 = 0;
-    }
-    if (endAmPm) {
-      if (endAmPm.toUpperCase() === 'PM' && endHour24 !== 12) endHour24 += 12;
-      if (endAmPm.toUpperCase() === 'AM' && endHour24 === 12) endHour24 = 0;
-    }
-
-    return {
-      startTime: { hour: startHour24, minute: parseInt(timeMatch[2], 10) },
-      endTime: { hour: endHour24, minute: parseInt(timeMatch[5], 10) }
-    };
-  }
-
-  function parseDateTimeEntries(timeStr, fallbackDayOfWeek) {
-    if (!timeStr) return [];
-
-    const text = cleanText(timeStr);
-    if (!text) return [];
-
-    const zhDayMap = { '日': 0, '天': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6 };
-    const enDayMap = {
-      'su': 0, 'sun': 0, 'sun.': 0, 'sunday': 0,
-      'mo': 1, 'mon': 1, 'mon.': 1, 'monday': 1,
-      'tu': 2, 'tue': 2, 'tue.': 2, 'tues': 2, 'tues.': 2, 'tuesday': 2,
-      'we': 3, 'wed': 3, 'wed.': 3, 'wednesday': 3,
-      'th': 4, 'thu': 4, 'thu.': 4, 'thur': 4, 'thur.': 4, 'thursday': 4,
-      'fr': 5, 'fri': 5, 'fri.': 5, 'friday': 5,
-      'sa': 6, 'sat': 6, 'sat.': 6, 'saturday': 6
-    };
-
-    const matches = [];
-    const zhPattern = /(?:星期|周)([一二三四五六日天])\s*(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\s*-\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)/gi;
-    const enPattern = /(Su|Mo|Tu|We|Th|Fr|Sa|Sun\.?|Mon\.?|Tue\.?|Tues\.?|Wed\.?|Thu\.?|Thur\.?|Fri\.?|Sat\.?|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b\s*(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\s*-\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)/gi;
-
-    for (const match of text.matchAll(zhPattern)) {
-      matches.push({ index: match.index || 0, token: match[1], timePart: match[2], locale: "zh" });
-    }
-    for (const match of text.matchAll(enPattern)) {
-      matches.push({ index: match.index || 0, token: match[1], timePart: match[2], locale: "en" });
-    }
-
-    if (matches.length === 0) {
-      if (fallbackDayOfWeek === null || fallbackDayOfWeek === undefined) return [];
-      if (fallbackDayOfWeek < 0 || fallbackDayOfWeek > 6) return [];
-
-      const timeRangePattern = /(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\s*-\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)/gi;
-      const fallbackEntries = [];
-      for (const match of text.matchAll(timeRangePattern)) {
-        const rangeText = cleanText(match[1]);
-        const timeRange = parseTimeRange(rangeText);
-        if (!timeRange) continue;
-        fallbackEntries.push({
-          days: [fallbackDayOfWeek],
-          startTime: timeRange.startTime,
-          endTime: timeRange.endTime
-        });
-      }
-
-      return fallbackEntries;
-    }
-
-    matches.sort((a, b) => a.index - b.index);
-
-    const entries = [];
-    for (const match of matches) {
-      const dayOfWeek = match.locale === "zh"
-        ? zhDayMap[match.token]
-        : enDayMap[match.token.toLowerCase()];
-      if (dayOfWeek === null || dayOfWeek === undefined) continue;
-
-      const timeRange = parseTimeRange(match.timePart);
-      if (!timeRange) continue;
-
-      entries.push({
-        days: [dayOfWeek],
-        startTime: timeRange.startTime,
-        endTime: timeRange.endTime
-      });
-    }
-
-    if (matches.length === 1 && entries.length === 1) {
-      const timeRangePattern = /(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\s*-\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)/gi;
-      const seenRanges = new Set(matches.map((match) => cleanText(match.timePart)));
-      const dayOfWeek = entries[0].days[0];
-
-      for (const match of text.matchAll(timeRangePattern)) {
-        const rangeText = cleanText(match[1]);
-        if (!rangeText || seenRanges.has(rangeText)) continue;
-        const timeRange = parseTimeRange(rangeText);
-        if (!timeRange) continue;
-        seenRanges.add(rangeText);
-        entries.push({
-          days: [dayOfWeek],
-          startTime: timeRange.startTime,
-          endTime: timeRange.endTime
-        });
-      }
-    }
-
-    return entries;
-  }
-
-  function parseDateTimeInfo(timeStr) {
-    const entries = parseDateTimeEntries(timeStr);
-    return entries.length > 0 ? entries[0] : null;
-  }
-
-  function detectTermTitle(doc) {
-    const termEl = doc.querySelector('span[id^="DERIVED_REGFRM1_SSR_STDNTKEY_DESCR"]');
-    const termText = termEl ? cleanText(termEl.textContent) : "";
-    if (termText) return termText;
-
-    const title = cleanText(doc.title || "");
-    return title || "课程表";
-  }
-
-  /**
-   * Academic calendar helper functions
-   */
-  function isHoliday(date) {
-    for (const holiday of ACADEMIC_CALENDAR_2026_2027.holidays) {
-      if (isDateInRange(date, holiday.start, holiday.end)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function isMakeupClassDay(date) {
-    for (const makeup of ACADEMIC_CALENDAR_2026_2027.makeupClasses) {
-      if (isSameDate(date, makeup.date)) {
-        return makeup;
-      }
-    }
-    return null;
-  }
-
-  function isSpecialEvent(date) {
-    for (const event of ACADEMIC_CALENDAR_2026_2027.specialEvents) {
-      if (event.start && event.end) {
-        if (isDateInRange(date, event.start, event.end)) {
-          return event;
-        }
-      } else if (event.date) {
-        if (isSameDate(date, event.date)) {
-          return event;
-        }
-      }
-    }
-    return null;
-  }
-
-  function isNoClassDate(date) {
-    const noClassRanges = Array.isArray(ACADEMIC_CALENDAR_2026_2027.noClassRanges)
-      ? ACADEMIC_CALENDAR_2026_2027.noClassRanges
-      : [];
-
-    return noClassRanges.some((range) =>
-      range && range.start && range.end && isDateInRange(date, range.start, range.end)
-    );
-  }
-
-  function shouldSkipDate(date) {
-    // Skip if it's a holiday
-    if (isHoliday(date)) {
-      return true;
-    }
-
-    if (isNoClassDate(date)) {
-      return true;
-    }
-
-    // Skip if it's a special no-class event
-    const specialEvent = isSpecialEvent(date);
-    if (specialEvent && specialEvent.type === 'no_class') {
-      return true;
-    }
-
-    return false;
-  }
-
-  function isWeeklyRecurringPattern(event) {
-    if (!event) return false;
-    if (event.isBiweekly) {
-      return false;
-    }
-    if (typeof event.weekCoverage === "number") {
-      return event.weekCoverage >= 0.7;
-    }
-    return true;
-  }
-
-  function generateIndividualEventsForDateRange(event) {
-    const sourceDates = Array.isArray(event.occurrenceDates) && event.occurrenceDates.length > 0
-      ? event.occurrenceDates
-      : enumerateOccurrencesFromRanges(event.dateRanges || [], event.days || []);
-
-    const seenKeys = new Set();
-    const makeupByDate = new Map();
-    const filteredDates = [];
-
-    for (const date of sourceDates) {
-      const normalized = normalizeDate(date);
-      if (!normalized || shouldSkipDate(normalized)) continue;
-      const key = toDateString(normalized);
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      filteredDates.push(new Date(normalized.getTime()));
-    }
-
-    const targetDays = Array.isArray(event.days) ? event.days : [];
-    const startDate = normalizeDate(event.startDate);
-    const endDate = normalizeDate(event.endDate);
-
-    if (startDate && endDate && targetDays.length > 0) {
-      let checkDate = new Date(startDate.getTime());
-      while (checkDate <= endDate) {
-        const makeupClass = isMakeupClassDay(checkDate);
-        if (makeupClass && targetDays.includes(makeupClass.originalDay)) {
-          const key = toDateString(checkDate);
-          if (!seenKeys.has(key)) {
-            seenKeys.add(key);
-            filteredDates.push(new Date(checkDate.getTime()));
-          }
-          makeupByDate.set(key, makeupClass);
-        }
-        checkDate.setDate(checkDate.getDate() + 1);
-      }
-    }
-
-    filteredDates.sort((a, b) => a - b);
-
-    return filteredDates.map((date) => ({
-      date: new Date(date.getTime()),
-      startTime: event.startTime,
-      endTime: event.endTime,
-      summary: event.summary,
-      location: event.location,
-      component: event.component,
-      instructor: event.instructor,
-      section: event.section,
-      makeup: makeupByDate.get(toDateString(date)) || null
+  function campusEvents(term) {
+    return calendars[term].milestones.map(([start, summary, last]) => ({
+      kind: "campus", uid: uid([term, start, summary]), summary,
+      start, end: offset(last || start, 1), term, location: "",
+      description: "浙江大学国际联合学院 · " + calendars[term].title + "学期院历"
     }));
   }
 
-  function normalizeDate(date) {
-    if (!(date instanceof Date)) return null;
-    const normalized = new Date(date.getTime());
-    normalized.setHours(0, 0, 0, 0);
-    return normalized;
+  // AI interchange includes only meeting fields, never the page, URL or student header.
+  function snapshot(parsed, includeCampus = false) {
+    const rows = parsed.events.map(e => ({
+      courseTitle: e.courseTitle, status: "Enrolled", classNumber: e.classNumber, section: e.section,
+      component: e.component, room: e.location, instructor: e.instructor,
+      dateTime: DAYS[e.days[0]] + " " + clock(e.startTime) + " - " + clock(e.endTime),
+      startEndDate: e.dateRanges.map(r => iso(r.start) + " - " + iso(r.end)).join(", ")
+    }));
+    return { schema: "izju-rows/1", timezone: TZID, includeCampus, warnings: parsed.warnings || [], rows };
   }
 
-  function alignDateToDay(rangeStart, targetDay) {
-    const base = normalizeDate(rangeStart);
-    if (!base) return null;
-    const diff = (targetDay - base.getDay() + 7) % 7;
-    base.setDate(base.getDate() + diff);
-    return base;
-  }
-
-  function enumerateOccurrencesFromRanges(ranges, days) {
-    if (!Array.isArray(ranges) || ranges.length === 0 || !Array.isArray(days) || days.length === 0) {
-      return [];
-    }
-
-    const occurrences = [];
-    const seenKeys = new Set();
-    const uniqueDays = Array.from(new Set(days));
-
-    for (const range of ranges) {
-      const start = normalizeDate(range && range.start);
-      const end = normalizeDate(range && range.end);
-      if (!start || !end || start > end) continue;
-
-      for (const day of uniqueDays) {
-        let current = alignDateToDay(start, day);
-        if (!current) continue;
-        if (current < start) {
-          current.setDate(current.getDate() + 7);
+  function makePlan(parsed, includeCampus = false) {
+    const warnings = new Set(parsed.warnings || []);
+    const terms = new Set(), groups = new Map(), skipped = new Map();
+    const events = [], notes = [];
+    for (const e of parsed.events) {
+      const day = e.days[0], from = clock(e.startTime), to = clock(e.endTime);
+      let found = false;
+      for (const r of e.dateRanges) {
+        const start = iso(r.start), end = iso(r.end);
+        if (end < start || end > offset(start, 370)) {
+          warnings.add(e.summary + " 日期范围异常，已跳过");
+          continue;
         }
-        while (current <= end) {
-          const key = current.toISOString().slice(0, 10);
-          if (!seenKeys.has(key)) {
-            occurrences.push(new Date(current.getTime()));
-            seenKeys.add(key);
+        for (let d = offset(start, (day - weekday(start) + 7) % 7); d <= end; d = offset(d, 7)) {
+          found = true;
+          const term = termOf(d);
+          if (term) terms.add(term);
+          else warnings.add("部分日期超出内置院历，按 PeopleSoft 原日期导出，请核对假期。");
+          const cal = calendars[term];
+          const moved = cal?.moves[d];
+          const closed = cal?.closed.find(([a, b]) => between(d, a, b));
+          const key = [term || d.slice(0, 4), e.courseTitle, e.classNumber, e.section,
+            e.component, day, from, to, e.location, e.instructor];
+          if (closed) {
+            skipped.set(JSON.stringify([...key, d]), { date: d, summary: e.summary, reason: closed[2] });
+            if (!moved) continue;
           }
-          current.setDate(current.getDate() + 7);
+          if (between(d, "2027-03-27", "2027-03-28"))
+            warnings.add("春季运动会未明确停课，已保留 3 月 27–28 日的课，请核对。");
+          // Only a scheduled original meeting can trigger a make-up, including sparse weeks.
+          const groupKey = JSON.stringify([...key, moved ? d : ""]);
+          if (!groups.has(groupKey))
+            groups.set(groupKey, { term, e, from, to, original: moved ? d : "", dates: new Set() });
+          groups.get(groupKey).dates.add(moved || d);
         }
       }
+      if (!found) warnings.add(e.summary + " 未找到与日期范围匹配的星期，请复核。");
     }
-
-    occurrences.sort((a, b) => a - b);
-    return occurrences;
+    const slots = new Map();
+    for (const g of groups.values()) {
+      const { e, from, term, original } = g;
+      const course = e.courseTitle.match(/^[A-Za-z]+\s*\d+\w*/)?.[0].replace(/\s/g, "").toUpperCase();
+      const identity = [term || [...g.dates].sort()[0].slice(0, 4), course || e.courseTitle,
+        e.classNumber || e.component, e.section, e.days[0], from, original];
+      g.key = identity;
+      const key = JSON.stringify(identity);
+      slots.set(key, (slots.get(key) || 0) + 1);
+    }
+    for (const { e, term, from, to, original, dates: set, key } of groups.values()) {
+      const dates = [...set].sort(), first = dates[0], last = dates[dates.length - 1];
+      const recurrence = [];
+      if (dates.length > 1) {
+        // Derive exclusions from the exact union of PS dates. Never fill a missing week.
+        const missing = [];
+        let count = 0;
+        for (let d = first; d <= last; d = offset(d, 7)) {
+          count++;
+          if (!set.has(d)) missing.push(d.replace(/-/g, "") + "T" + from.replace(":", "") + "00");
+        }
+        recurrence.push("RRULE:FREQ=WEEKLY;COUNT=" + count + ";BYDAY=" + DAYS[weekday(first)]);
+        if (missing.length) recurrence.push("EXDATE;TZID=" + TZID + ":" + missing.join(","));
+      }
+      const id = slots.get(JSON.stringify(key)) > 1
+        ? uid([...key, e.courseTitle, e.component, to, e.location, e.instructor]) : uid(key);
+      const description = [
+        e.classNumber && "课号 " + e.classNumber, e.instructor && "教师 " + e.instructor,
+        original && "调课，原定 " + original
+      ].filter(Boolean).join("\n");
+      events.push({
+        kind: original ? "makeup" : "class", uid: id, summary: e.summary + (original ? "（调课）" : ""),
+        course: e.courseTitle, section: e.section, classNumber: e.classNumber, term,
+        start: first + "T" + from + ":00", end: first + "T" + to + ":00",
+        dates, recurrence, location: e.location, description
+      });
+    }
+    events.sort((a, b) => a.start.localeCompare(b.start) || a.uid.localeCompare(b.uid));
+    const meetings = events.flatMap(e => e.dates.map(d => ({
+      start: d + e.start.slice(10), end: d + e.end.slice(10), summary: e.summary
+    }))).sort((a, b) => a.start.localeCompare(b.start));
+    const conflicts = [];
+    for (let i = 0; i < meetings.length; i++) {
+      const a = meetings[i];
+      for (let j = i + 1; j < meetings.length && meetings[j].start < a.end; j++) {
+        const b = meetings[j];
+        conflicts.push({ at: b.start, courses: [a.summary, b.summary] });
+      }
+    }
+    if (terms.size > 1) warnings.add("检测到多个学期，请核对课表范围。");
+    for (const term of terms) {
+      if (calendars[term].note) notes.push(calendars[term].note);
+      if (includeCampus) events.push(...campusEvents(term));
+    }
+    if (new Set(events.map(e => e.uid)).size !== events.length) throw Error("课程标识冲突，请检查重复行");
+    return { schema: "izju-plan/1", timezone: TZID, terms: [...terms].sort(),
+      courses: new Set(events.filter(e => e.course).map(e => e.course)).size,
+      meetings: meetings.length, skipped: [...skipped.values()], warnings: [...warnings],
+      conflicts, notes, events };
   }
 
-  function startOfWeekMonday(date) {
-    const normalized = normalizeDate(date);
-    if (!normalized) return null;
-    const diff = (normalized.getDay() + 6) % 7;
-    normalized.setDate(normalized.getDate() - diff);
-    return normalized;
+  function escapeICS(text) {
+    return String(text).replace(/\\/g, "\\\\").replace(/([;,])/g, "\\$1").replace(/\r\n?|\n/g, "\\n");
   }
 
-  function getWeekKey(date) {
-    const weekStart = startOfWeekMonday(date);
-    return weekStart ? weekStart.toISOString().slice(0, 10) : "";
+  // RFC 5545 counts UTF-8 octets, including the continuation space.
+  function fold(line) {
+    let out = "", used = 0;
+    for (const ch of line) {
+      const n = ch.codePointAt(0), width = n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4;
+      if (used + width > 75) { out += "\r\n "; used = 1; }
+      out += ch;
+      used += width;
+    }
+    return out;
   }
 
-  function calculateWeekCoverage(dates) {
-    if (!Array.isArray(dates) || dates.length === 0) {
-      return { coverage: 1, totalWeeks: 0 };
-    }
-
-    const sorted = dates.slice().sort((a, b) => a - b);
-    const weekKeys = new Set(sorted.map(getWeekKey).filter(Boolean));
-
-    const firstWeek = startOfWeekMonday(sorted[0]);
-    const lastWeek = startOfWeekMonday(sorted[sorted.length - 1]);
-    if (!firstWeek || !lastWeek) {
-      return { coverage: 1, totalWeeks: 0 };
-    }
-
-    const totalWeeks = Math.max(1, Math.round((lastWeek - firstWeek) / (7 * DAY_IN_MS)) + 1);
-    return {
-      coverage: weekKeys.size / totalWeeks,
-      totalWeeks
-    };
-  }
-
-  function buildAggregatedEvent(events) {
-    if (!Array.isArray(events) || events.length === 0) {
-      return null;
-    }
-
-    const representative = events.find(ev => ev.section) || events[0];
-    const aggregated = { ...representative };
-    const ranges = [];
-    const seenRanges = new Set();
-    let hasBiweeklyFlag = Boolean(representative && representative.isBiweekly);
-
-    for (const ev of events) {
-      if (ev && ev.isBiweekly) {
-        hasBiweeklyFlag = true;
-      }
-
-      const list = Array.isArray(ev && ev.dateRanges) ? ev.dateRanges : [];
-      for (const range of list) {
-        const start = normalizeDate(range && range.start);
-        const end = normalizeDate(range && range.end);
-        if (!start || !end || start > end) continue;
-
-        const key = `${start.getTime()}-${end.getTime()}`;
-        if (!seenRanges.has(key)) {
-          ranges.push({ start, end });
-          seenRanges.add(key);
-        }
-      }
-    }
-
-    ranges.sort((a, b) => a.start - b.start);
-
-    aggregated.dateRanges = ranges;
-    aggregated.occurrenceDates = enumerateOccurrencesFromRanges(ranges, aggregated.days || []);
-
-    if (aggregated.occurrenceDates.length > 0) {
-      aggregated.startDate = new Date(aggregated.occurrenceDates[0]);
-      aggregated.endDate = new Date(aggregated.occurrenceDates[aggregated.occurrenceDates.length - 1]);
-    } else if (ranges.length > 0) {
-      aggregated.startDate = new Date(ranges[0].start);
-      aggregated.endDate = new Date(ranges[ranges.length - 1].end);
-    }
-
-    const { coverage, totalWeeks } = calculateWeekCoverage(aggregated.occurrenceDates);
-    aggregated.weekCoverage = coverage;
-    aggregated.totalWeeks = totalWeeks;
-    aggregated.isBiweekly = hasBiweeklyFlag || coverage < 0.7;
-
-    return aggregated;
-  }
-
-  function generateRRuleAndExceptions(event) {
-    // Generate RRULE with EXDATE for holidays and separate makeup dates
-    const startDate = normalizeDate(event.startDate);
-    const endDate = normalizeDate(event.endDate);
-    const targetDaysOfWeek = Array.isArray(event.days) ? event.days : [];
-
-    if (!startDate || !endDate || targetDaysOfWeek.length === 0) {
-      const fallback = startDate || new Date();
-      return {
-        firstOccurrence: fallback,
-        weekCount: 1,
-        dayOfWeek: fallback.getDay(),
-        exceptionDates: [],
-        makeupDates: []
-      };
-    }
-    
-    // Find the first occurrence date
-    let firstOccurrence = new Date(startDate.getTime());
-    while (firstOccurrence <= endDate && !targetDaysOfWeek.includes(firstOccurrence.getDay())) {
-      firstOccurrence.setDate(firstOccurrence.getDate() + 1);
-    }
-    
-    // Generate all dates to find exceptions
-    const exceptionDates = [];
-    const makeupDates = [];
-    const makeupKeys = new Set();
-    
-    let currentDate = new Date(firstOccurrence.getTime());
-    let weekCount = 0;
-    
-    while (currentDate <= endDate) {
-      const dayOfWeek = currentDate.getDay();
-      
-      if (targetDaysOfWeek.includes(dayOfWeek)) {
-        // Check if this date should be excluded (holiday)
-        if (shouldSkipDate(currentDate)) {
-          exceptionDates.push(new Date(currentDate));
-        }
-        
-        // Move to next week
-        currentDate.setDate(currentDate.getDate() + 7);
-        weekCount += 1;
-      } else {
-        currentDate.setDate(currentDate.getDate() + 1);
-      }
-    }
-    
-    // Find makeup classes
-    let checkDate = new Date(startDate);
-    while (checkDate <= endDate) {
-      const makeupClass = isMakeupClassDay(checkDate);
-      if (makeupClass && targetDaysOfWeek.includes(makeupClass.originalDay)) {
-        const key = toDateString(checkDate);
-        if (!makeupKeys.has(key)) {
-          makeupKeys.add(key);
-          makeupDates.push({
-            date: new Date(checkDate),
-            makeup: makeupClass
-          });
-        }
-      }
-      checkDate.setDate(checkDate.getDate() + 1);
-    }
-    
-    return {
-      firstOccurrence,
-      weekCount: Math.max(1, weekCount),
-      dayOfWeek: firstOccurrence.getDay(),
-      exceptionDates,
-      makeupDates
-    };
-  }
-  
-  function getDayName(dayOfWeek) {
-    const days = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-    return days[dayOfWeek];
-  }
-
-  /**
-   * Build ICS text from parsed data
-   */
-  function buildICS(parsed) {
-    const lines = [];
-    const now = new Date();
-    const dtstamp = toUTCStringBasic(now);
-
-    lines.push("BEGIN:VCALENDAR");
-    lines.push("PRODID:-//" + APP_NAME + " (iZJU)//EN");
-    lines.push("VERSION:2.0");
-    lines.push("CALSCALE:GREGORIAN");
-
-    lines.push("BEGIN:VTIMEZONE");
-    lines.push("TZID:" + TZID);
-    lines.push("BEGIN:STANDARD");
-    lines.push("DTSTART:19700101T000000");
-    lines.push("TZOFFSETFROM:+0800");
-    lines.push("TZOFFSETTO:+0800");
-    lines.push("TZNAME:CST");
-    lines.push("END:STANDARD");
-    lines.push("END:VTIMEZONE");
-
-    const eventGroups = new Map();
-
-    for (const ev of parsed.events) {
-      let baseSummary = ev.courseTitle || ev.summary || "课程";
-      if (ev.component) {
-        baseSummary += ` - ${ev.component}`;
-      }
-      const timeKey = buildTimeKey(ev.startTime, ev.endTime);
-      const groupKey = `${baseSummary}|${ev.location}|${ev.instructor}|${(ev.days || []).join(',')}|${timeKey}`;
-      if (!eventGroups.has(groupKey)) {
-        eventGroups.set(groupKey, []);
-      }
-      eventGroups.get(groupKey).push(ev);
-    }
-
-    console.log(APP_NAME, `共 ${parsed.events.length} 个事件分组为 ${eventGroups.size} 组`);
-
-    for (const events of eventGroups.values()) {
-      const aggregatedEvent = buildAggregatedEvent(events);
-      if (!aggregatedEvent) {
-        continue;
-      }
-
-      if (isWeeklyRecurringPattern(aggregatedEvent)) {
-        const rruleData = generateRRuleAndExceptions(aggregatedEvent);
-
-        console.log(
-          APP_NAME,
-          `常规课程 "${aggregatedEvent.summary}": ${rruleData.weekCount} 次, ${rruleData.exceptionDates.length} 个例外, ${rruleData.makeupDates.length} 个补课`
-        );
-
-        const dtStart = combineDateAndTime(rruleData.firstOccurrence, aggregatedEvent.startTime);
-        const dtEnd = combineDateAndTime(rruleData.firstOccurrence, aggregatedEvent.endTime);
-
-        lines.push("BEGIN:VEVENT");
-        lines.push("UID:" + buildUID(aggregatedEvent, now, 0));
-        lines.push("DTSTAMP:" + dtstamp + "Z");
-        lines.push("DTSTART;TZID=" + TZID + ":" + toLocalStringBasic(dtStart));
-        lines.push("DTEND;TZID=" + TZID + ":" + toLocalStringBasic(dtEnd));
-
-        const dayName = getDayName(rruleData.dayOfWeek);
-        lines.push(`RRULE:FREQ=WEEKLY;COUNT=${rruleData.weekCount};BYDAY=${dayName}`);
-
-        if (rruleData.exceptionDates.length > 0) {
-          const exdates = rruleData.exceptionDates
-            .map((date) => toLocalStringBasic(combineDateAndTime(date, aggregatedEvent.startTime)))
-            .join(",");
-          lines.push(`EXDATE;TZID=${TZID}:${exdates}`);
-        }
-
-        lines.push("SUMMARY:" + escapeICSText(aggregatedEvent.summary));
-
-        if (aggregatedEvent.location) {
-          lines.push("LOCATION:" + escapeICSText(aggregatedEvent.location));
-        }
-
-        const desc = [];
-        if (aggregatedEvent.component) desc.push(`类型: ${aggregatedEvent.component}`);
-        if (aggregatedEvent.section) desc.push(`班级: ${aggregatedEvent.section}`);
-        if (aggregatedEvent.instructor) desc.push(`讲师: ${aggregatedEvent.instructor}`);
-        if (desc.length > 0) {
-          lines.push("DESCRIPTION:" + escapeICSText(desc.join("\n")));
-        }
-
-        lines.push("END:VEVENT");
-
-        if (rruleData.makeupDates.length > 0) {
-          for (let i = 0; i < rruleData.makeupDates.length; i++) {
-            const makeupEntry = rruleData.makeupDates[i];
-            const makeupDate = makeupEntry.date || makeupEntry;
-            const makeupRule = makeupEntry.makeup || null;
-            const makeupStart = combineDateAndTime(makeupDate, aggregatedEvent.startTime);
-            const makeupEnd = combineDateAndTime(makeupDate, aggregatedEvent.endTime);
-
-            lines.push("BEGIN:VEVENT");
-            lines.push("UID:" + buildUID(aggregatedEvent, now, `makeup-${toDateString(makeupDate)}-${i}`));
-            lines.push("DTSTAMP:" + dtstamp + "Z");
-            lines.push("DTSTART;TZID=" + TZID + ":" + toLocalStringBasic(makeupStart));
-            lines.push("DTEND;TZID=" + TZID + ":" + toLocalStringBasic(makeupEnd));
-            lines.push("SUMMARY:" + escapeICSText(`${aggregatedEvent.summary} (调课)`));
-
-            if (aggregatedEvent.location) {
-              lines.push("LOCATION:" + escapeICSText(aggregatedEvent.location));
-            }
-
-            const desc = [];
-            if (aggregatedEvent.component) desc.push(`类型: ${aggregatedEvent.component}`);
-            if (aggregatedEvent.section) desc.push(`班级: ${aggregatedEvent.section}`);
-            if (aggregatedEvent.instructor) desc.push(`讲师: ${aggregatedEvent.instructor}`);
-            if (makeupRule) {
-              desc.push(`调课: ${makeupRule.name || "调休补课"}`);
-              if (makeupRule.originalDate) {
-                desc.push(`原定日期: ${formatDateForDisplay(makeupRule.originalDate)}`);
-              }
-            }
-            if (desc.length > 0) {
-              lines.push("DESCRIPTION:" + escapeICSText(desc.join("\n")));
-            }
-
-            lines.push("END:VEVENT");
-          }
-        }
-      } else {
-        const individualEvents = generateIndividualEventsForDateRange(aggregatedEvent);
-
-        console.log(APP_NAME, `单双周课程 "${aggregatedEvent.summary}": 生成 ${individualEvents.length} 个独立事件`);
-
-        for (let i = 0; i < individualEvents.length; i++) {
-          const event = individualEvents[i];
-          const dtStart = combineDateAndTime(event.date, event.startTime);
-          const dtEnd = combineDateAndTime(event.date, event.endTime);
-
-          lines.push("BEGIN:VEVENT");
-          lines.push("UID:" + buildUID(aggregatedEvent, now, `individual-${i}`));
-          lines.push("DTSTAMP:" + dtstamp + "Z");
-          lines.push("DTSTART;TZID=" + TZID + ":" + toLocalStringBasic(dtStart));
-          lines.push("DTEND;TZID=" + TZID + ":" + toLocalStringBasic(dtEnd));
-          const summary = event.makeup ? `${event.summary} (调课)` : event.summary;
-          lines.push("SUMMARY:" + escapeICSText(summary));
-
-          if (event.location) {
-            lines.push("LOCATION:" + escapeICSText(event.location));
-          }
-
-          const desc = [];
-          if (event.component) desc.push(`类型: ${event.component}`);
-          if (event.section) desc.push(`班级: ${event.section}`);
-          if (event.instructor) desc.push(`讲师: ${event.instructor}`);
-          if (event.makeup) {
-            desc.push(`调课: ${event.makeup.name || "调休补课"}`);
-            if (event.makeup.originalDate) {
-              desc.push(`原定日期: ${formatDateForDisplay(event.makeup.originalDate)}`);
-            }
-          }
-          if (desc.length > 0) {
-            lines.push("DESCRIPTION:" + escapeICSText(desc.join("\n")));
-          }
-
-          lines.push("END:VEVENT");
-        }
-      }
-    }
-
-    addSpecialEventsToICS(lines, dtstamp);
-
-    lines.push("END:VCALENDAR");
-
-    console.log(APP_NAME, `生成的 ICS 数据长度: ${lines.join('\r\n').length} 字节`);
-    return lines.join("\r\n");
-  }
-
-  function addSpecialEventsToICS(lines, dtstamp) {
-    const specialEvents = Array.isArray(ACADEMIC_CALENDAR_2026_2027.specialEvents)
-      ? ACADEMIC_CALENDAR_2026_2027.specialEvents
-      : [];
-
-    for (const event of specialEvents) {
-      if (event.type && event.type !== "allday" && event.type !== "no_class") continue;
-      const startDate = event.date || event.start;
-      if (!startDate || !event.name) continue;
-
-      lines.push("BEGIN:VEVENT");
-      lines.push("UID:" + event.name.replace(/\s/g, '') + "@ps-calendar");
-      lines.push("DTSTAMP:" + dtstamp + "Z");
-      lines.push("DTSTART;VALUE=DATE:" + toDateString(startDate));
-      if (event.end) {
-        const endDate = new Date(event.end.getTime());
-        endDate.setDate(endDate.getDate() + 1);
-        lines.push("DTEND;VALUE=DATE:" + toDateString(endDate));
-      }
-      lines.push("SUMMARY:" + escapeICSText(event.name));
-      lines.push("TRANSP:TRANSPARENT");
+  function buildICS(plan) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+    const lines = ["BEGIN:VCALENDAR", "PRODID:-//PS Calendar to ICS (iZJU)//EN", "VERSION:2.0",
+      "CALSCALE:GREGORIAN", "BEGIN:VTIMEZONE", "TZID:" + TZID, "BEGIN:STANDARD",
+      "DTSTART:19700101T000000", "TZOFFSETFROM:+0800", "TZOFFSETTO:+0800",
+      "TZNAME:CST", "END:STANDARD", "END:VTIMEZONE"];
+    for (const ev of plan.events) {
+      const allDay = ev.kind === "campus";
+      const suffix = allDay ? ";VALUE=DATE:" : ";TZID=" + TZID + ":";
+      lines.push("BEGIN:VEVENT", "UID:" + ev.uid, "DTSTAMP:" + stamp,
+        "DTSTART" + suffix + ev.start.replace(/[-:]/g, ""),
+        "DTEND" + suffix + ev.end.replace(/[-:]/g, ""), ...(ev.recurrence || []),
+        "SUMMARY:" + escapeICS(ev.summary));
+      if (allDay) lines.push("TRANSP:TRANSPARENT");
+      if (ev.location) lines.push("LOCATION:" + escapeICS(ev.location));
+      if (ev.description) lines.push("DESCRIPTION:" + escapeICS(ev.description));
       lines.push("END:VEVENT");
     }
+    return [...lines, "END:VCALENDAR", ""].map(fold).join("\r\n");
   }
 
-  function buildUID(ev, now, index = 0) {
-    const timeKey = buildTimeKey(ev.startTime, ev.endTime);
-    const base = [
-      ev.courseTitle || ev.summary,
-      ev.component || "",
-      ev.section || "",
-      ev.location,
-      ev.instructor,
-      ev.days.join(""),
-      timeKey,
-      index.toString()
-    ].filter(Boolean).join("-");
-    
-    const hash = simpleHash(base);
-    const timestamp = Math.floor(now.getTime() / 1000);
-    return `${hash}-${timestamp}@${HOST_HINT}`;
-  }
-
-  function buildSuggestedFileName(parsed) {
-    const termPart = parsed.termTitle || "课程表";
-    const now = new Date();
-    const datePart = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
-    return `iZJU-${termPart}-${datePart}.ics`;
-  }
-
-  function triggerDownload(content, filename) {
-    const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  // Helper functions
-  function formatTimeKey(time) {
-    if (!time || typeof time !== "object") return "";
-    const hour = time.hour !== undefined ? time.hour : time.h;
-    const minute = time.minute !== undefined ? time.minute : time.m;
-    if (hour === undefined || minute === undefined || isNaN(hour) || isNaN(minute)) {
-      return "";
+  function parseScheduleFromDocument(doc) {
+    const events = [], warnings = [];
+    const termTitle = detectTermTitle(doc);
+    for (const table of doc.querySelectorAll('table[id^="CLASS_MTG_VW$scroll" i]')) {
+      const box = table.closest('div[id*="divDERIVED_REGFRM1_DESCR20" i]') ||
+        table.closest("table.PSGROUPBOXWBO");
+      const courseTitle = cleanText(box?.querySelector(".PAGROUPDIVIDER")?.textContent || "");
+      if (!courseTitle) {
+        warnings.push("一张上课时间表缺少课程标题，已跳过。");
+        continue;
+      }
+      const state = box.querySelector('[id^="STATUS$" i]');
+      const status = state ? cleanText(state.textContent) || state.getAttribute("alt") ||
+        state.querySelector("img")?.alt || "未知状态" : "未读取到选课状态";
+      const rows = [];
+      for (const tr of table.rows) {
+        if (tr.querySelector("th") || !cleanText(tr.textContent)) continue;
+        if (tr.cells.length !== 7) {
+          warnings.push(`${courseTitle} 有一行不是 7 列，已跳过。`);
+          continue;
+        }
+        const [classNumber, section, component, dateTime, room, instructor, startEndDate] =
+          Array.from(tr.cells, cellText);
+        rows.push({ courseTitle, status, classNumber, section, component, dateTime, room, instructor, startEndDate });
+      }
+      const parsed = parseRows(rows, termTitle);
+      events.push(...parsed.events);
+      warnings.push(...parsed.warnings);
+      if (!rows.length) warnings.push(`${courseTitle} 没有上课记录，请检查筛选条件。`);
     }
-    return `${Number(hour).toString().padStart(2, "0")}${Number(minute).toString().padStart(2, "0")}`;
+    return { termTitle, events, warnings: [...new Set(warnings)] };
   }
 
-  function buildTimeKey(startTime, endTime) {
-    const startKey = formatTimeKey(startTime);
-    const endKey = formatTimeKey(endTime);
-    if (!startKey && !endKey) return "";
-    return `${startKey}-${endKey}`;
+  function cellText(cell) {
+    // Detached HTML documents have no layout or meaningful innerText.
+    if (cell.innerText) return cell.innerText.trim();
+    const copy = cell.cloneNode(true);
+    for (const br of copy.querySelectorAll("br")) br.replaceWith("\n");
+    return copy.textContent.trim();
   }
 
-  function cleanText(text) {
-    return (text || "").replace(/\s+/g, " ").trim();
-  }
-
-  function combineDateAndTime(date, time) {
-    const result = new Date(date);
-    
-    if (!time || typeof time !== 'object') {
-      console.error(APP_NAME, "Invalid time object:", time);
-      return result;
+  function parseRows(rows, termTitle = "") {
+    const events = [], warnings = new Set();
+    let current = {};
+    for (const [index, row] of rows.entries()) {
+      if (!row || typeof row !== "object" || Array.isArray(row)) {
+        warnings.add(`第 ${index + 1} 行缺少课程记录，已跳过。`);
+        current = {};
+        continue;
+      }
+      const text = key => cleanText(String(row[key] ?? ""));
+      const lines = key => String(row[key] ?? "").split(/\r?\n/).map(cleanText).filter(Boolean);
+      const courseTitle = text("courseTitle") || current.courseTitle;
+      if (!courseTitle) {
+        warnings.add(`第 ${index + 1} 行缺少课程标题，已跳过。`);
+        continue;
+      }
+      const status = text("status") || (!text("courseTitle") ? current.status : "");
+      if (!/^(?:enrolled|registered|已注册|已选课|已选|已选中)$/i.test(status)) {
+        warnings.add(`${courseTitle}（${status || "缺少状态"}）未确认注册，已跳过。`);
+        current = { courseTitle, status };
+        continue;
+      }
+      // PeopleSoft suppresses repeated cells. Never borrow a room or teacher from a different section.
+      const ids = ["classNumber", "section", "component"];
+      if (current.courseTitle !== courseTitle || ids.some(k => text(k) && text(k) !== current[k])) {
+        current = { courseTitle, status };
+      }
+      for (const key of ids) current[key] = text(key) || current[key] || "";
+      for (const key of ["room", "instructor"]) {
+        if (text(key)) current[key] = lines(key);
+      }
+      const { classNumber, section, component } = current;
+      const summary = courseTitle + (component ? ` - ${component}` : "") + (section ? ` (${section})` : "");
+      const warn = message => warnings.add(`${summary}（第 ${index + 1} 行）${message}`);
+      const slots = parseMeetingTimes(text("dateTime"), warn);
+      if (!slots.length) continue;
+      const dates = lines("startEndDate");
+      const aligned = dates.length > 1 && dates.length === slots.length && dates.length === lines("dateTime").length;
+      const info = (key, i, j) => {
+        const items = current[key] || [];
+        if (items.length <= 1) return items[0] || "";
+        if (items.length === slots.length) return items[i];
+        if (items.length === slots.reduce((n, s) => n + s.days.length, 0)) return items[j];
+        warn("多行教室或教师无法逐项匹配，请核对。");
+        return items.join(" / ");
+      };
+      let position = 0;
+      for (const [i, slot] of slots.entries()) {
+        const ranges = parseDateRanges(aligned ? dates[i] : dates.join(" "));
+        if (!ranges) {
+          warn("日期缺失、格式不明或无效，已跳过对应时段。");
+          position += slot.days.length;
+          continue;
+        }
+        for (const day of slot.days) {
+          events.push({
+            summary, courseTitle, component, section, classNumber,
+            location: info("room", i, position), instructor: info("instructor", i, position),
+            days: [day], startTime: slot.startTime, endTime: slot.endTime,
+            startDate: ranges[0].start, endDate: new Date(Math.max(...ranges.map(r => +r.end))),
+            dateRanges: ranges, isBiweekly: ranges.length > 1
+          });
+          position++;
+        }
+      }
     }
-    
-    const hour = time.hour !== undefined ? time.hour : time.h;
-    const minute = time.minute !== undefined ? time.minute : time.m;
-    
-    if (hour === undefined || minute === undefined || isNaN(hour) || isNaN(minute)) {
-      console.error(APP_NAME, "Invalid time values:", { hour, minute, originalTime: time });
-      return result;
+    return { termTitle, events, warnings: [...warnings] };
+  }
+
+  function parseDateRanges(text) {
+    // International Campus uses DD/MM/YYYY. ISO dates are also accepted from AI input.
+    const parseDate = raw => {
+      const [year, month, day] = raw.includes("/") ? raw.split("/").reverse().map(Number) : raw.split("-").map(Number);
+      const date = new Date(year, month - 1, day);
+      return date.getFullYear() === year && date.getMonth() + 1 === month && date.getDate() === day ? date : null;
+    };
+    const token = "(\\d{1,2}/\\d{1,2}/\\d{4}|\\d{4}-\\d{1,2}-\\d{1,2})";
+    const pattern = new RegExp(token + "(?:\\s*(?:[-–—~～至]|to)\\s*" + token + ")?", "gi");
+    if (text.replace(pattern, "").replace(/[\s,，;；、]/g, "")) return null;
+    const ranges = [];
+    for (const [, from, to] of text.matchAll(pattern)) {
+      const start = parseDate(from), end = parseDate(to || from);
+      if (!start || !end || start > end) return null;
+      ranges.push({ start, end });
     }
-    
-    result.setHours(Number(hour), Number(minute), 0, 0);
-    return result;
+    return ranges.length ? ranges.sort((a, b) => a.start - b.start) : null;
   }
 
-  function toLocalStringBasic(date) {
-    return date.getFullYear() +
-           (date.getMonth() + 1).toString().padStart(2, '0') +
-           date.getDate().toString().padStart(2, '0') + 'T' +
-           date.getHours().toString().padStart(2, '0') +
-           date.getMinutes().toString().padStart(2, '0') +
-           date.getSeconds().toString().padStart(2, '0');
-  }
-
-  function toUTCStringBasic(date) {
-    return date.getUTCFullYear() +
-           (date.getUTCMonth() + 1).toString().padStart(2, '0') +
-           date.getUTCDate().toString().padStart(2, '0') + 'T' +
-           date.getUTCHours().toString().padStart(2, '0') +
-           date.getUTCMinutes().toString().padStart(2, '0') +
-           date.getUTCSeconds().toString().padStart(2, '0');
-  }
-
-  function toDateString(date) {
-    return date.getFullYear() +
-           (date.getMonth() + 1).toString().padStart(2, '0') +
-           date.getDate().toString().padStart(2, '0');
-  }
-
-  function formatDateForDisplay(date) {
-    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
-    return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, "0")}-${date.getDate().toString().padStart(2, "0")}`;
-  }
-
-  function escapeICSText(text) {
-    if (!text) return "";
-    
-    // RFC 5545 compliant text escaping
-    return text
-      .replace(/\\/g, "\\\\")    // Escape backslashes first
-      .replace(/,/g, "\\,")      // Escape commas
-      .replace(/;/g, "\\;")      // Escape semicolons
-      .replace(/\n/g, "\\n")     // Escape newlines  
-      .replace(/\r/g, "");       // Remove carriage returns
-  }
-  
-  function formatDescription(parts) {
-    if (!parts || parts.length === 0) return "";
-    return parts.join("\n");
-  }
-
-  function simpleHash(str) {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
-      hash = hash & hash; // Convert to 32-bit integer
+  function parseMeetingTimes(text, warn) {
+    const slots = [];
+    const interval = /(\d{1,2}):(\d{2})\s*(AM|PM)?\s*[-–—~～至]\s*(\d{1,2}):(\d{2})(?:\s*(AM|PM)|(?!\d|\s*[ap]))/gi;
+    const weekday = /su(?:nday|n)?|mo(?:nday|n)?|tu(?:esday|es|e)?|we(?:dnesday|d)?|th(?:ursday|urs|ur|u)?|fr(?:iday|i)?|sa(?:turday|t)?|(?:星期|周|礼拜)?([日天一二三四五六])/gi;
+    const clock = (h, m, ampm) => {
+      const hour = Number(h), minute = Number(m);
+      if (minute > 59 || (ampm ? hour < 1 || hour > 12 : hour > 23)) return null;
+      return { hour: ampm ? hour % 12 + (/pm/i.test(ampm) ? 12 : 0) : hour, minute };
+    };
+    const separators = /[\s.,，;；、/&+]/g;
+    let days = [], cursor = 0;
+    for (const match of text.matchAll(interval)) {
+      // Match whole weekday prefixes, including TuTh11:00AM and 周二、四. A bare following interval repeats the day.
+      const prefix = text.slice(cursor, match.index).replace(/TBA|TBD|待定/gi, () => {
+        warn("有待定的上课时间，请核对。");
+        days = [];
+        return "";
+      }).replace(separators, "");
+      cursor = match.index + match[0].length;
+      if (prefix) {
+        const found = new Set();
+        const rest = prefix.replace(weekday, (token, zh) => {
+          found.add(zh ? "日一二三四五六".indexOf(zh.replace("天", "日")) :
+            ["su", "mo", "tu", "we", "th", "fr", "sa"].indexOf(token.slice(0, 2).toLowerCase()));
+          return "";
+        });
+        days = rest ? [] : [...found];
+      }
+      const startTime = clock(match[1], match[2], match[3]);
+      const endTime = clock(match[4], match[5], match[6]);
+      if (!days.length || !startTime || !endTime || Boolean(match[3]) !== Boolean(match[6]) ||
+          startTime.hour * 60 + startTime.minute >= endTime.hour * 60 + endTime.minute) {
+        warn("星期或时间无效，已跳过对应时段。");
+        continue;
+      }
+      slots.push({ days, startTime, endTime });
     }
-    return Math.abs(hash).toString(36);
+    if (cursor === 0 || text.slice(cursor).replace(separators, "")) warn("有待定或无法识别的上课时间，请核对。");
+    return slots;
   }
 
-  function isSameDate(date1, date2) {
-    return date1.getFullYear() === date2.getFullYear() &&
-           date1.getMonth() === date2.getMonth() &&
-           date1.getDate() === date2.getDate();
+  function detectTermTitle(doc) {
+    const el = doc.querySelector('[id^="DERIVED_REGFRM1_SSR_STDNTKEY_DESCR"]');
+    return cleanText(el?.textContent || doc.title || "") || "课程表";
   }
 
-  function isDateInRange(date, start, end) {
-    return date >= start && date <= end;
+  function mount(doc, read, container) {
+    if (doc.getElementById("izju-tools")) return;
+    const host = doc.createElement("div");
+    host.id = "izju-tools";
+    (container || doc.body).appendChild(host);
+    const root = host.attachShadow({ mode: "open" });
+    // The template is constant. Only textContent receives course fields.
+    root.innerHTML = '<style>' + STYLE + '</style>' +
+      '<div class="bar' + (container ? '' : ' fixed') + '">' +
+        '<button id="preview">预览 / AI</button><button id="export" class="solid">导出 ICS</button>' +
+      '</div><dialog aria-labelledby="heading">' +
+        '<header><div><small>iZJU　/　Asia/Shanghai</small><h2 id="heading">课表预览</h2></div>' +
+          '<button id="close" aria-label="关闭">关闭</button></header>' +
+        '<main><p id="stats"></p><p id="notice"></p><div id="alerts"></div>' +
+        '<div id="meetings"></div></main>' +
+        '<footer><label><input id="campus" type="checkbox"> 附上本学期院历（全天）</label>' +
+          '<div class="bar"><button id="json" title="提供给 AI 日历助手的已选课程明细">导出 AI 清单</button>' +
+          '<button class="solid" id="ics">下载 ICS</button></div></footer>' +
+        '<p id="privacy">仅在本机处理。AI 清单含课程、教室和教师，请按需分享。</p></dialog>';
+    const $ = id => root.getElementById(id);
+    const dialog = root.querySelector("dialog");
+    const add = (parent, tag, text) => {
+      const el = doc.createElement(tag);
+      el.textContent = text;
+      parent.appendChild(el);
+      return el;
+    };
+    let parsed, plan;
+    function save(kind) {
+      const include = $("campus").checked;
+      const data = kind === "ics" ? buildICS(plan) : JSON.stringify(snapshot(parsed, include), null, 2);
+      const mime = kind === "ics" ? "text/calendar" : "application/json";
+      const link = doc.createElement("a");
+      link.href = URL.createObjectURL(new Blob([data], { type: mime + ";charset=utf-8" }));
+      link.download = "iZJU-" + (plan.terms.join("-") || "schedule") + (include ? "-campus" : "") + "." + kind;
+      doc.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    }
+
+    function show(quick) {
+      try {
+        parsed = read();
+        plan = makePlan(parsed, $("campus").checked);
+        if (quick && plan.meetings && !plan.warnings.length && !plan.conflicts.length) {
+          save("ics");
+          return;
+        }
+        $("heading").textContent = (plan.terms.map(k => calendars[k].title).join(" · ") || "课程") + "课表";
+        $("stats").textContent = plan.courses + " 门课　·　" + plan.meetings + " 次上课　·　" +
+          plan.skipped.length + " 次因院历排除　·　" + plan.conflicts.length + " 处冲突";
+        $("notice").textContent = plan.notes.join("\n");
+        const alertBox = $("alerts"), list = $("meetings");
+        alertBox.replaceChildren();
+        list.replaceChildren();
+        if (!plan.meetings)
+          add(alertBox, "p", "没有可导出的课次。请在列表查看中选择已注册课程，点击 Filter / 筛选后再试。");
+        const problems = [...plan.warnings, ...plan.conflicts.map(c =>
+          c.at.slice(0, 16).replace("T", " ") + " 时间冲突 · " + c.courses.join(" / "))];
+        if (problems.length) {
+          const warnings = add(alertBox, "details", "");
+          add(warnings, "summary", "请核对 " + problems.length + " 条提示");
+          warnings.open = problems.length <= 4;
+          for (const message of problems) add(warnings, "p", message);
+        }
+        if (plan.skipped.length) {
+          const skip = add(list, "details", "");
+          add(skip, "summary", "查看按院历排除的课次");
+          for (const row of plan.skipped) add(skip, "p", row.date + " · " + row.reason + " · " + row.summary);
+        }
+        for (const event of plan.events) {
+          const item = add(list, "details", "");
+          const title = add(item, "summary", event.summary);
+          if (event.kind === "campus") {
+            const last = offset(event.end, -1);
+            add(title, "span", event.start + (last === event.start ? "" : " – " + last) + "　全天");
+            add(item, "p", event.description);
+          } else {
+            const fmt = t => t.slice(11, 16);
+            const label = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][weekday(event.dates[0])];
+            add(title, "span", [label + " " + fmt(event.start) + "–" + fmt(event.end), event.location,
+              event.dates.length + " 次"].filter(Boolean).join("　"));
+            add(item, "p", event.dates.map(d => d.slice(5).replace("-", "/")).join("　"));
+            if (event.description) add(item, "p", event.description);
+          }
+        }
+        $("campus").disabled = !plan.terms.length || !plan.meetings;
+        $("ics").disabled = $("json").disabled = !plan.meetings;
+        if (!dialog.open) dialog.showModal();
+      } catch (error) {
+        if (dialog.open) dialog.close();
+        doc.defaultView.alert("无法读取课表。" + error.message);
+      }
+    }
+    $("close").onclick = () => dialog.close();
+    $("preview").onclick = () => show(false);
+    $("export").onclick = () => show(true);
+    $("campus").onchange = () => show(false);
+    $("ics").onclick = () => save("ics");
+    $("json").onclick = () => save("json");
+    return () => show(false);
   }
 
-  // Start the script
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootstrap);
+  const STYLE = [
+    ':host{all:initial} .bar,dialog{font:14px/1.6 "PingFang SC",Georgia,"Songti SC",serif;color:#162f3c}',
+    '.bar,header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+    '.fixed{position:fixed;z-index:10000;right:16px;top:14px;padding:4px;background:white;border-radius:12px;box-shadow:0 3px 18px #122a3e20}',
+    'button{border:1px solid #cfdddc;background:white;color:#144b4d;padding:7px 13px;cursor:pointer;border-radius:8px;font:inherit;font-weight:500}',
+    'button:hover{background:#edf6f4}.solid{background:#086359;border-color:#086359;color:white}.solid:hover{background:#004d47}',
+    'button:disabled{opacity:.45;cursor:default}dialog{width:min(570px,94vw);max-width:95vw;border:0;box-sizing:border-box;padding:0;border-radius:18px;box-shadow:0 18px 80px #0b272840}',
+    'dialog[open]{display:flex;flex-direction:column;max-height:90vh}dialog::backdrop{background:#112f3e60}',
+    'header,footer{justify-content:space-between;padding:18px 24px}header{border-bottom:1px solid #dce7e6}',
+    'small{letter-spacing:.06em;color:#086359;font:13px Georgia,"Songti SC",serif}h2{font-size:23px;margin:3px 0 0;line-height:1.3}',
+    'main{padding:0 24px 12px;overflow:auto;overflow-wrap:anywhere}p{margin:9px 0}#notice,details p{color:#45626a;font-size:13px;white-space:pre-line}',
+    '#stats{font-weight:600;margin-top:16px}#alerts>*{padding:10px 12px;background:#fff3df;color:#84460a;border-radius:8px;margin:8px 0}',
+    '#meetings details{padding:10px 0;border-top:1px solid #e0e9e8}summary{cursor:pointer;font-weight:500}',
+    'summary span{display:block;color:#35665e;font-size:13px;font-weight:400;margin-left:16px}',
+    'footer{padding:14px 24px 8px;border-top:1px solid #dce7e6}label{cursor:pointer;font-size:13px}input{accent-color:#086359;vertical-align:middle}',
+    '#privacy{padding:0 24px 14px;color:#597178;font-size:12px;margin:0}'
+  ].join("");
+
+  function bootstrap(doc) {
+    const seen = new WeakSet();
+    function watch(target) {
+      if (!target || seen.has(target)) return;
+      seen.add(target);
+      function refresh() {
+        const table = target.querySelector('table[id^="CLASS_MTG_VW$scroll" i]');
+        const bar = target.getElementById("izju-tools");
+        if (table && !bar) mount(target, () => parseScheduleFromDocument(target));
+        if (!table && bar) bar.remove();
+        for (const frame of target.querySelectorAll("iframe.ps_target-iframe,iframe#ptifrmtgtframe")) {
+          if (seen.has(frame)) continue;
+          seen.add(frame);
+          const listen = () => { try { watch(frame.contentDocument); } catch (_) { /* same origin only */ } };
+          frame.addEventListener("load", listen);
+          listen();
+        }
+      }
+      refresh();
+      new MutationObserver(refresh).observe(target.documentElement, { childList: true, subtree: true });
+    }
+    watch(doc);
+  }
+
+  if (typeof document === "undefined") {
+    if (typeof module !== "undefined") module.exports = {
+      parseRows, parseScheduleFromDocument, makePlan, snapshot, buildICS, campusEvents, calendars
+    };
   } else {
-    bootstrap();
+    bootstrap(document);
   }
-
 })();

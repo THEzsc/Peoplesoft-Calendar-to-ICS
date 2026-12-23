@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'">
+<title>iZJU · 课表转日历</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f4;color:#153743;font:16px/1.75 "PingFang SC",Georgia,"Songti SC",serif}
+main{max-width:740px;width:91%;margin:clamp(36px,9vh,110px) auto}
+header,footer,#actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #bccdca;padding-bottom:16px;font-size:14px}
+strong{font:700 25px Georgia,serif;color:#086359}
+h1{font-size:clamp(30px,5vw,44px);font-weight:600;line-height:1.3;margin:34px 0 10px;letter-spacing:.025em}
+p{margin:0;color:#45636a}
+#drop{background:#fff;border:1px dashed #88a9a1;border-radius:18px;display:flex;flex-direction:column;align-items:center;gap:14px;padding:42px 22px;text-align:center;margin:30px auto 16px}
+#drop.over{background:#e5f3ee;border-color:#086359}
+svg{width:54px;height:54px;color:#086359}
+button{font:inherit;font-weight:500;background:#086359;color:white;border:none;border-radius:9px;padding:10px 22px;cursor:pointer}
+button:hover{background:#064d47}
+#actions{min-height:46px;font-size:14px}
+#status{overflow-wrap:anywhere;flex:1;min-width:180px}
+#status.error{color:#90441a}
+small,footer{font-size:13px;color:#4c676e}
+details{margin:22px 0 32px;border-top:1px solid #cfdbd8;padding-top:14px}
+summary{font-weight:500;cursor:pointer}
+details p{margin:12px 0;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<header><strong>iZJU</strong><span>国际联合学院　/　海宁国际校区</span></header>
+<h1>把课表放进日历</h1>
+<p>在 PeopleSoft 列表视图复制完整课表，回到这里粘贴，或打开保存的文件。</p>
+<section id="drop">
+<svg fill="none" viewBox="0 0 56 56" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="7" y="10" width="42" height="39" rx="7"/><path d="M17 6v9M39 6v9M7 22h42M19 35l6 6 12-12"/>
+</svg>
+<button id="choose">选择课表文件</button>
+<input type="file" hidden id="file" accept=".html,.htm,.json">
+<small>粘贴课表（Command + V 或 Ctrl + V），或拖入 HTML 网页、插件导出的 JSON</small>
+</section>
+<div id="actions"><p role="status" id="status">全程离线，文件只在本机读取。</p><div id="tools"></div></div>
+<details><summary>如何保存正确的课表网页？</summary>
+<p>在 PeopleSoft 打开「我的每周课程表」的「列表查看」，选择学期，只勾选已注册的课程。点击「筛选」，确认所有课程均已显示后，将网页另存为「网页，全部」。</p>
+<p>如果外层网页没有课表，在同名的 _files 文件夹里，选择文件名含 SSR_SSENRL_SCHD_W 的 HTML。请勿把含学号或登录信息的完整网页发给别人。</p>
+<p>已有插件时，直接在课表右上角点「预览 / AI」即可。默认仅导出课程。需要考试周和报到日等全天提醒时，勾选「附上本学期院历」。</p>
+</details>
+<footer><span>2026 秋冬 · 2027 春夏</span><span>上海时间　UTC+8</span></footer>
+</main>
+<script>
+/* OFFLINE_ENGINE */
+</script>
+</body>
+</html>

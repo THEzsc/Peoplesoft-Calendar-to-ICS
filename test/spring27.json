@@ -1,0 +1,35 @@
+{
+  "schema": "izju-rows/1",
+  "rows": [
+    {
+      "courseTitle": "TEST 201 - 热学",
+      "status": "Enrolled",
+      "classNumber": "9101",
+      "component": "Lecture",
+      "section": "LE1",
+      "dateTime": "TuTh11:00AM - 11:50AM",
+      "room": "东教学楼 101",
+      "startEndDate": "11/01/2027 - 04/06/2027"
+    },
+    {
+      "courseTitle": "TEST 201 - 热学",
+      "status": "Enrolled",
+      "classNumber": "9102",
+      "component": "实验",
+      "section": "LA1",
+      "dateTime": "星期一 10:00 - 11:50",
+      "room": "实验楼 302",
+      "startEndDate": "2027-01-11 - 2027-05-21"
+    },
+    {
+      "courseTitle": "TEST 302 - 工程设计",
+      "status": "已注册",
+      "classNumber": "9201",
+      "section": "DI1",
+      "component": "讨论",
+      "dateTime": "Fr 2:00PM - 3:50PM",
+      "room": "西教学楼 201",
+      "startEndDate": "26/02/2027, 12/03/2027, 26/03/2027, 09/04/2027, 23/04/2027, 07/05/2027, 21/05/2027"
+    }
+  ]
+}

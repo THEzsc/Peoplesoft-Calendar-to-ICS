@@ -1,0 +1,4 @@
+interface:
+  display_name: "iZJU 课表与日历"
+  short_description: "把国际校区 PeopleSoft 课表按院历整理、查重并导入日历"
+  default_prompt: "使用 $izju-peoplesoft-calendar 读取我的 PeopleSoft 已选课表，按海宁校区院历预览课程、停课和冲突，确认后同步到我的日历。"

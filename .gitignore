@@ -31,3 +31,8 @@ logs/
 .env
 .env.local
 .env.*.local
+
+# 本地构建
+dist/
+__pycache__/
+*.pyc
