@@ -1,8 +1,8 @@
-# iZJU 课表转日历 · 0.6.0
+# iZJU 课表转日历 · 0.6.1
 
 把浙江大学国际联合学院（海宁国际校区）PeopleSoft 已选课表转成 ICS 或 AI 可读取的课程明细。支持中英文列表、上海时间、2026 秋冬和 2027 春夏院历。
 
-**[下载完整包](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/download/v0.6.0/iZJU-Calendar-v0.6.0.zip)** · [直接打开网页版](https://thezsc.com/downloads/izju-calendar/iZJU-Calendar.html) · [安装油猴脚本](https://www.tampermonkey.net/script_installation.php#url=https://thezsc.com/assets/userscripts/ps-calendar-to-ics.user.js) · [下载 Codex Skill](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/download/v0.6.0/izju-peoplesoft-calendar.zip) · [下载春夏院历](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/download/v0.6.0/iZJU-SP27-campus.ics)
+**[下载完整包](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/download/v0.6.1/iZJU-Calendar-v0.6.1.zip)** · [直接打开网页版](https://thezsc.com/downloads/izju-calendar/iZJU-Calendar.html) · [安装油猴脚本](https://www.tampermonkey.net/script_installation.php#url=https://thezsc.com/assets/userscripts/ps-calendar-to-ics.user.js) · [下载 Codex Skill](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/download/v0.6.1/izju-peoplesoft-calendar.zip) · [下载春夏院历](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/download/v0.6.1/iZJU-SP27-campus.ics)
 
 [图文教程](https://thezsc.com/posts/iZJUCalendar/)涵盖课表筛选、iPhone 同步和重复导入问题。只想试用时，可将完整包里的示例课表拖入离线网页。
 
@@ -21,7 +21,7 @@
 
 浏览器复制可能丢失表格结构。若无法粘贴，把网页另存为「网页，全部」，从同名 `_files` 文件夹选择文件名含 `SSR_SSENRL_SCHD_W` 的 HTML 内页。转换器只读表格，不执行导入的网页脚本。插件支持直连、WebVPN 及本地样本。
 
-预览里可以点开每个教学班核对具体日期，也能看到因院历排除的课次和时间冲突。默认只导出课程。如需报到日、假期与考试周，可勾选「附上本学期院历」。两种模式都会扣除已知停课日。未读到注册状态、日期或时间的课程会跳过并提示。
+预览里可以点开每个教学班核对具体日期，也能看到因院历排除的课次和时间冲突。导出的 ICS 会在寒假、节假日与隔周空档处拆分为连续周段（不输出 `EXDATE`），避免 Outlook 等日历解析折行 `EXDATE` 出错。默认只导出课程。如需报到日、假期与考试周，可勾选「附上本学期院历」。两种模式都会扣除已知停课日。未读到注册状态、日期或时间的课程会跳过并提示。
 
 ## 让 AI 处理日历
 

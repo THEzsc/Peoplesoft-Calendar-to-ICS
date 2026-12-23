@@ -4,7 +4,7 @@
 
 春夏学期最容易排错的是寒假。2027 年 1 月 11 日先上一周课，接着要等到 2 月 22 日才上第二周。把第一周直接设成「每周重复」，寒假里就会多出好几次上课提醒。
 
-这次把 **iZJU 课表工具更新到了 v0.6.0**。先在 PeopleSoft（下文简称 PS）打开「我的每周课程表 → 列表查看」，选好学期，只勾选已注册的课，点击 **Filter / 筛选**。如果有分页，记得展开全部。接下来选一种用法就行。
+这次把 **iZJU 课表工具更新到了 v0.6.1**（修复了部分日历导入折行 `EXDATE` 后寒假课程异常的问题：ICS 现已按空档拆为连续周段，不再输出 `EXDATE`）。先在 PeopleSoft（下文简称 PS）打开「我的每周课程表 → 列表查看」，选好学期，只勾选已注册的课，点击 **Filter / 筛选**。如果有分页，记得展开全部。接下来选一种用法就行。
 
 | 想做什么 | 入口 |
 | --- | --- |
@@ -13,7 +13,7 @@
 | 让 AI 核对退换课、更新日历 | [下载 Codex Skill](https://thezsc.com/downloads/izju-calendar/izju-peoplesoft-calendar.zip) |
 | 只想记住报到、放假和考试周 | [下载 2027 春夏院历 ICS](https://thezsc.com/downloads/izju-calendar/iZJU-SP27-campus.ics) |
 
-[下载完整包和示例课表](https://thezsc.com/downloads/izju-calendar/iZJU-Calendar-v0.6.0.zip) · [GitHub Release](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/tag/v0.6.0)
+[下载完整包和示例课表](https://thezsc.com/downloads/izju-calendar/iZJU-Calendar-v0.6.1.zip) · [GitHub Release](https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS/releases/tag/v0.6.1)
 
 ## 不装插件，直接粘贴或拖入课表
 

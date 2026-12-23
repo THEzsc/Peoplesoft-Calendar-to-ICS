@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PS Calendar to ICS (iZJU)
 // @namespace    https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS
-// @version      0.6.0
+// @version      0.6.1
 // @description  浙江大学国际联合学院 PeopleSoft 已选课表预览、ICS 与 AI 日历清单，含 2027 春夏院历
 // @author       THEzsc
 // @match        https://scrsprd.zju.edu.cn/psc/CSPRD/EMPLOYEE/HRMS/*
@@ -245,15 +245,39 @@
       "TZNAME:CST", "END:STANDARD", "END:VTIMEZONE"];
     for (const ev of plan.events) {
       const allDay = ev.kind === "campus";
-      const suffix = allDay ? ";VALUE=DATE:" : ";TZID=" + TZID + ":";
-      lines.push("BEGIN:VEVENT", "UID:" + ev.uid, "DTSTAMP:" + stamp,
-        "DTSTART" + suffix + ev.start.replace(/[-:]/g, ""),
-        "DTEND" + suffix + ev.end.replace(/[-:]/g, ""), ...(ev.recurrence || []),
-        "SUMMARY:" + escapeICS(ev.summary));
-      if (allDay) lines.push("TRANSP:TRANSPARENT");
-      if (ev.location) lines.push("LOCATION:" + escapeICS(ev.location));
-      if (ev.description) lines.push("DESCRIPTION:" + escapeICS(ev.description));
-      lines.push("END:VEVENT");
+      if (allDay) {
+        lines.push("BEGIN:VEVENT", "UID:" + ev.uid, "DTSTAMP:" + stamp,
+          "DTSTART;VALUE=DATE:" + ev.start.replace(/-/g, ""),
+          "DTEND;VALUE=DATE:" + ev.end.replace(/-/g, ""),
+          "SUMMARY:" + escapeICS(ev.summary), "TRANSP:TRANSPARENT");
+        if (ev.location) lines.push("LOCATION:" + escapeICS(ev.location));
+        if (ev.description) lines.push("DESCRIPTION:" + escapeICS(ev.description));
+        lines.push("END:VEVENT");
+        continue;
+      }
+      // Split at every gap instead of emitting folded comma-separated EXDATE lists,
+      // which Outlook and some other ICS importers fail to parse reliably.
+      const runs = [];
+      for (const d of ev.dates || [ev.start.slice(0, 10)]) {
+        const prev = runs.at(-1);
+        if (prev && offset(prev.at(-1), 7) === d) prev.push(d);
+        else runs.push([d]);
+      }
+      const startTime = ev.start.slice(11).replace(/:/g, "");
+      const endTime = ev.end.slice(11).replace(/:/g, "");
+      for (const days of runs) {
+        const first = days[0], compact = first.replace(/-/g, "");
+        const eventUid = runs.length > 1 ? ev.uid.replace("@", "-" + compact + "@") : ev.uid;
+        lines.push("BEGIN:VEVENT", "UID:" + eventUid, "DTSTAMP:" + stamp,
+          "DTSTART;TZID=" + TZID + ":" + compact + "T" + startTime,
+          "DTEND;TZID=" + TZID + ":" + compact + "T" + endTime);
+        if (days.length > 1)
+          lines.push("RRULE:FREQ=WEEKLY;COUNT=" + days.length + ";BYDAY=" + DAYS[weekday(first)]);
+        lines.push("SUMMARY:" + escapeICS(ev.summary));
+        if (ev.location) lines.push("LOCATION:" + escapeICS(ev.location));
+        if (ev.description) lines.push("DESCRIPTION:" + escapeICS(ev.description));
+        lines.push("END:VEVENT");
+      }
     }
     return [...lines, "END:VCALENDAR", ""].map(fold).join("\r\n");
   }

@@ -99,3 +99,41 @@ test("Google recurrence and split Outlook series deliver exactly the dates in th
     assert.ok(chunks.every(o => o.start.dateTime.slice(11) === e.start.slice(11)));
   }
 });
+
+test("ICS output splits gaps into pure weekly runs with no EXDATE and preserves exact meetings", () => {
+  const uninterrupted = row({ classNumber: "9301", section: "LE2", startEndDate: "06/04/2027 - 18/05/2027" });
+  const p = makePlan(parseRows([...sample, uninterrupted]), true);
+  const ics = buildICS(p);
+  assert.ok(!ics.includes("EXDATE"));
+  assert.ok(ics.endsWith("END:VCALENDAR\r\n"));
+  const rawLines = ics.split("\r\n");
+  assert.ok(rawLines.every(line => Buffer.byteLength(line) <= 75));
+  for (let i = 1; i < rawLines.length; i++) {
+    if (rawLines[i].startsWith(" "))
+      assert.ok(!/^(?:DTSTART|DTEND|RRULE|UID)/.test(rawLines[i - 1]));
+  }
+  const blocks = ics.replace(/\r\n /g, "").split("BEGIN:VEVENT\r\n").slice(1);
+  const uids = new Set();
+  const expanded = [];
+  for (const blk of blocks) {
+    const props = Object.fromEntries(blk.split("END:VEVENT")[0].trim().split("\r\n").map(line => {
+      const idx = line.indexOf(":");
+      return [line.slice(0, idx).split(";")[0], line.slice(idx + 1)];
+    }));
+    assert.ok(!uids.has(props.UID));
+    uids.add(props.UID);
+    const start = props.DTSTART, end = props.DTEND;
+    if (start.length === 8) continue; // campus all-day event
+    const d0 = `${start.slice(0, 4)}-${start.slice(4, 6)}-${start.slice(6, 8)}`;
+    const count = Number(props.RRULE?.match(/COUNT=(\d+)/)?.[1] || 1);
+    for (let i = 0; i < count; i++)
+      expanded.push([day(d0, i * 7), start.slice(9, 13), end.slice(9, 13), props.SUMMARY].join("|"));
+  }
+  const expected = p.events.filter(e => e.kind !== "campus").flatMap(e => e.dates.map(d =>
+    [d, e.start.slice(11, 16).replace(":", ""), e.end.slice(11, 16).replace(":", ""), e.summary].join("|")));
+  assert.deepEqual(expanded.sort(), expected.sort());
+  const singleUid = p.events.find(e => e.section === "LE2").uid;
+  assert.ok(uids.has(singleUid));
+  const campusUid = p.events.find(e => e.kind === "campus").uid;
+  assert.ok(uids.has(campusUid));
+});
