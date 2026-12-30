@@ -105,6 +105,7 @@ test("ICS output splits gaps into pure weekly runs with no EXDATE and preserves 
   const p = makePlan(parseRows([...sample, uninterrupted]), true);
   const ics = buildICS(p);
   assert.ok(!ics.includes("EXDATE"));
+  assert.ok(!ics.includes("BYDAY"));
   assert.ok(ics.endsWith("END:VCALENDAR\r\n"));
   const rawLines = ics.split("\r\n");
   assert.ok(rawLines.every(line => Buffer.byteLength(line) <= 75));
@@ -125,6 +126,7 @@ test("ICS output splits gaps into pure weekly runs with no EXDATE and preserves 
     const start = props.DTSTART, end = props.DTEND;
     if (start.length === 8) continue; // campus all-day event
     const d0 = `${start.slice(0, 4)}-${start.slice(4, 6)}-${start.slice(6, 8)}`;
+    if (props.RRULE) assert.match(props.RRULE, /^FREQ=WEEKLY;COUNT=\d+$/);
     const count = Number(props.RRULE?.match(/COUNT=(\d+)/)?.[1] || 1);
     for (let i = 0; i < count; i++)
       expanded.push([day(d0, i * 7), start.slice(9, 13), end.slice(9, 13), props.SUMMARY].join("|"));

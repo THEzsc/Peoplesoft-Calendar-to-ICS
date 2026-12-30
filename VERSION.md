@@ -1,5 +1,11 @@
 # 版本历史
 
+## v0.6.2 (2026-12-30) · 修复 macOS 日历导入 Exchange/Outlook 丢失重复规则
+
+- 实测复现并修复：通过 macOS「日历」App 向 Outlook / Exchange 账户导入 `.ics` 时，`exchangesyncd` 会在同步后将带 `BYDAY` 的 `RRULE`（无论是否含 `EXDATE`、`INTERVAL=1`、`WKST` 或改用 `UNTIL`/UTC）全部抹成无重复（仅剩每段首日），`RDATE` 同样会被抹掉。
+- ICS 导出改为输出 `RRULE:FREQ=WEEKLY;COUNT=N`（省略 `;BYDAY=XX`；按 RFC 5545 默认取 `DTSTART` 所在星期，单周段本就只含一个星期）。实测 40 事件 / 23 条 `RRULE` / 222 节课经 Exchange 同步后 **222/222 完全保留**。
+- Google Calendar 连接器（`convert.cjs --google`）输出保持不变。
+
 ## v0.6.1 (2026-12-23) · ICS 拆段兼容修复
 
 - 修复部分日历客户端（如 Outlook）导入折行、逗号拼接 `EXDATE` 时，寒假后的课程异常或缺失的问题。

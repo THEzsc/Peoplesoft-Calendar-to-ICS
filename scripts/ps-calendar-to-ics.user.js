@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PS Calendar to ICS (iZJU)
 // @namespace    https://github.com/THEzsc/Peoplesoft-Calendar-to-ICS
-// @version      0.6.1
+// @version      0.6.2
 // @description  浙江大学国际联合学院 PeopleSoft 已选课表预览、ICS 与 AI 日历清单，含 2027 春夏院历
 // @author       THEzsc
 // @match        https://scrsprd.zju.edu.cn/psc/CSPRD/EMPLOYEE/HRMS/*
@@ -271,8 +271,10 @@
         lines.push("BEGIN:VEVENT", "UID:" + eventUid, "DTSTAMP:" + stamp,
           "DTSTART;TZID=" + TZID + ":" + compact + "T" + startTime,
           "DTEND;TZID=" + TZID + ":" + compact + "T" + endTime);
+        // Omit BYDAY (RFC 5545 defaults it to DTSTART's weekday): macOS Calendar.app's
+        // Exchange sync strips imported RRULEs that include BYDAY.
         if (days.length > 1)
-          lines.push("RRULE:FREQ=WEEKLY;COUNT=" + days.length + ";BYDAY=" + DAYS[weekday(first)]);
+          lines.push("RRULE:FREQ=WEEKLY;COUNT=" + days.length);
         lines.push("SUMMARY:" + escapeICS(ev.summary));
         if (ev.location) lines.push("LOCATION:" + escapeICS(ev.location));
         if (ev.description) lines.push("DESCRIPTION:" + escapeICS(ev.description));
